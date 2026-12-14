@@ -986,7 +986,7 @@ class MainActivity : AppCompatActivity() {
 
         card.addView(makeDivider())
 
-        // 5. ПРО ДОДАТОК (Окрема секція: версія, оновлення, філософія, історія змін)
+        // 5. ПРО ДОДАТОК (Версія, перевірка оновлень та історія змін)
         card.addView(makeSectionHeader("Про додаток"))
 
         val (currentBuild, currentVerName) = AppUpdater.getCurrentVersion(this)
@@ -1041,33 +1041,6 @@ class MainActivity : AppCompatActivity() {
         versionHeaderRow.addView(versionCol)
         versionHeaderRow.addView(btnCheckUpdate)
         aboutBox.addView(versionHeaderRow)
-
-        aboutBox.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
-            ).apply {
-                topMargin = dp(11)
-                bottomMargin = dp(11)
-            }
-        })
-
-        aboutBox.addView(TextView(this).apply {
-            text = "Філософія додатку"
-            setTextColor(Color.parseColor("#E2E8F0"))
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(4))
-        })
-
-        aboutBox.addView(TextView(this).apply {
-            text = "Легкий автономний інструмент для одеситів без реклами, трекерів та зайвого шуму. " +
-                "Зберігає розклад у пам'яті для роботи повністю офлайн, локально попереджає про відключення " +
-                "без сторонніх хмарних серверів і дозволяє налаштувати екран під себе."
-            setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12.5f
-            setLineSpacing(dp(2).toFloat(), 1f)
-        })
 
         val btnChangelogHistory = TextView(this).apply {
             text = "📋  Історія версій та змін"
