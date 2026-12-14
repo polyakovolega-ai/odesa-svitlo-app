@@ -147,8 +147,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 20, 0, 0)
             val lastSync = Prefs.getLastSync(this@MainActivity).ifEmpty { "ще не було" }
             val intervals = Prefs.getCachedIntervals(this@MainActivity).ifEmpty { "—" }
-            text = "Останнє оновлення: $lastSync
-Сьогодні: $intervals"
+            text = "Останнє оновлення: $lastSync\nСьогодні: $intervals"
             textSize = 12f
         }
 
