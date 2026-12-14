@@ -337,25 +337,42 @@ class MainActivity : AppCompatActivity() {
 
         val js = """
             (function() {
+              window.__appUiCfg = {
+                weather: $showWeather,
+                notices: $showNotices,
+                history: $showHistory,
+                favorites: $showFavorites
+              };
+
               var style = document.getElementById('app-hide-css');
               if (!style) {
                 style = document.createElement('style');
                 style.id = 'app-hide-css';
-                style.textContent = '.app-hide-block { display: none !important; }';
+                style.textContent = '[data-app-hidden="1"] { display: none !important; }';
                 (document.head || document.documentElement).appendChild(style);
               }
 
               if (!document.getElementById('app-net-banner')) {
                 var banner = document.createElement('div');
                 banner.id = 'app-net-banner';
-                banner.style.cssText = 'display:none;position:sticky;top:0;z-index:9999;background:#2A1B12;color:#FBBF24;border-bottom:1px solid #92400E;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;';
-                banner.textContent = '⚠️ Немає зв\'язку з сервером • Показано збережені дані';
-                document.body.insertBefore(banner, document.body.firstChild);
+                banner.style.cssText = 'display:none;position:fixed;top:10px;left:12px;right:12px;z-index:99999;background:#2A1B12;color:#FBBF24;border:1px solid #92400E;border-radius:12px;padding:10px 14px;font-size:12.5px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.6);align-items:center;justify-content:space-between;gap:10px;';
+                banner.innerHTML = '<span>⚠️ Немає зв\'язку з сервером • Показано кеш</span><button id="app-net-close" style="background:transparent;border:none;color:#FBBF24;font-size:16px;font-weight:700;padding:0 4px;">✕</button>';
+                document.body.appendChild(banner);
+
+                var dismissed = false;
+                document.getElementById('app-net-close').onclick = function() {
+                  dismissed = true;
+                  banner.style.display = 'none';
+                };
 
                 function updateNetBanner() {
-                  banner.style.display = navigator.onLine ? 'none' : 'block';
+                  if (!navigator.onLine && !dismissed) {
+                    banner.style.display = 'flex';
+                  } else {
+                    banner.style.display = 'none';
+                  }
                 }
-                window.addEventListener('offline', updateNetBanner);
+                window.addEventListener('offline', function() { dismissed = false; updateNetBanner(); });
                 window.addEventListener('online', updateNetBanner);
                 updateNetBanner();
               }
@@ -403,9 +420,9 @@ class MainActivity : AppCompatActivity() {
                   if (hasOtherMarker(cur.parentElement, marker)) {
                     if (!hasOtherMarker(cur, marker)) {
                       if (visible) {
-                        cur.classList.remove('app-hide-block');
+                        cur.removeAttribute('data-app-hidden');
                       } else {
-                        cur.classList.add('app-hide-block');
+                        cur.setAttribute('data-app-hidden', '1');
                       }
                     }
                     return;
@@ -414,18 +431,25 @@ class MainActivity : AppCompatActivity() {
                 }
               }
 
-              function applyAll() {
+              window.__applyAppUi = function() {
+                var c = window.__appUiCfg;
                 setCardVisible('Перевірити як прийде', false);
-                setCardVisible('Чорне море', $showWeather);
-                setCardVisible('Міські сповіщення', $showNotices);
-                setCardVisible('Історія змін за день', $showHistory);
-                setCardVisible('В обране', $showFavorites);
-              }
+                setCardVisible('Чорне море', c.weather);
+                setCardVisible('Міські сповіщення', c.notices);
+                setCardVisible('Історія змін за день', c.history);
+                setCardVisible('В обране', c.favorites);
+              };
 
-              applyAll();
-              setTimeout(applyAll, 400);
-              setTimeout(applyAll, 1200);
-              setTimeout(applyAll, 2500);
+              window.__applyAppUi();
+
+              if (!window.__appUiObserver) {
+                var timer = null;
+                window.__appUiObserver = new MutationObserver(function() {
+                  if (timer) clearTimeout(timer);
+                  timer = setTimeout(window.__applyAppUi, 120);
+                });
+                window.__appUiObserver.observe(document.body, { childList: true, subtree: true });
+              }
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
