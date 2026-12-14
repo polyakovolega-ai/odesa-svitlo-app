@@ -96,6 +96,30 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 swipeRefresh.isRefreshing = false
+                val js = """
+                    (function() {
+                      function patchAppUi() {
+                        document.querySelectorAll('*').forEach(function(el) {
+                          if (el.children.length === 0 && el.textContent && el.textContent.indexOf('не підтримує сповіщення') !== -1) {
+                            el.textContent = '✓ Сповіщення працюють через додаток (точні будильники)';
+                            el.style.color = '#34D399';
+                          }
+                          if (el.tagName === 'BUTTON' && el.textContent && el.textContent.indexOf('Перевірити як прийде') !== -1 && !el.dataset.appPatched) {
+                            el.dataset.appPatched = '1';
+                            el.addEventListener('click', function(e) {
+                              e.preventDefault();
+                              e.stopImmediatePropagation();
+                              if (window.AndroidBridge) window.AndroidBridge.testNotification();
+                            }, true);
+                          }
+                        });
+                      }
+                      patchAppUi();
+                      setTimeout(patchAppUi, 800);
+                      setTimeout(patchAppUi, 2000);
+                    })();
+                """.trimIndent()
+                view.evaluateJavascript(js, null)
             }
         }
 
@@ -189,7 +213,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
         }
 
-        // Header
         val title = TextView(this).apply {
             text = "Налаштування додатку"
             setTextColor(Color.parseColor(colTextPrimary))
@@ -205,7 +228,6 @@ class MainActivity : AppCompatActivity() {
         card.addView(title)
         card.addView(subtitle)
 
-        // Queue selector row
         val queueRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -234,7 +256,6 @@ class MainActivity : AppCompatActivity() {
         queueRow.addView(queuePill)
         card.addView(queueRow)
 
-        // Remind minutes pills
         val remindLabel = TextView(this).apply {
             text = "За скільки хвилин попереджати:"
             setTextColor(Color.parseColor(colTextMuted))
@@ -283,11 +304,9 @@ class MainActivity : AppCompatActivity() {
         card.addView(remindRow)
         card.addView(makeDivider())
 
-        // Switch 1: Alarms
         val swAlarms = createStyledSwitch(Prefs.isAlarmsEnabled(this))
         card.addView(makeSwitchRow("Точні будильники", "Спрацьовують навіть у режимі сну", swAlarms))
 
-        // Switch 2: Change alerts
         val swChanges = createStyledSwitch(Prefs.isChangeAlertsEnabled(this))
         card.addView(
             makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин", swChanges).apply {
@@ -295,7 +314,6 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // Status box
         val lastSync = Prefs.getLastSync(this).ifEmpty { "ще не було" }
         val intervals = Prefs.getCachedIntervals(this).ifEmpty { "—" }
         val statusBox = TextView(this).apply {
@@ -312,7 +330,6 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(statusBox)
 
-        // Test & Permissions button
         val btnTools = TextView(this).apply {
             text = "Перевірка сповіщень та дозволи"
             setTextColor(Color.parseColor(colTextPrimary))
@@ -329,7 +346,6 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(btnTools)
 
-        // Bottom actions row
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -431,7 +447,6 @@ class MainActivity : AppCompatActivity() {
 
         val dialog = createStyledDialog(card)
 
-        // 4 rows x 3 columns grid
         for (r in 0 until 4) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
