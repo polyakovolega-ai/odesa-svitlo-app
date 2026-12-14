@@ -92,178 +92,42 @@ object ScheduleParser {
     fun parseJson(jsonText: String, queue: String): DaySchedule? {
         val root = JSONObject(jsonText)
 
-        // Try common root layouts for today's schedule
-        val todayNode = findQueueNode(root, queue, listOf("today", "queues", "groups", "schedule", "data", "fact"))
+        // 1. Основний формат: queues_30m (масив індексів 0..47, коли світла НЕМАЄ)
+        val slots = parseIndexArray(root.optJSONObject("queues_30m")?.optJSONArray(queue), isHalfHour = true)
+            // 2. Резервний формат: queues (масив годин 0..23, коли світла НЕМАЄ)
+            ?: parseIndexArray(root.optJSONObject("queues")?.optJSONArray(queue), isHalfHour = false)
             ?: return null
 
-        val slots = parseNodeToSlots48(todayNode) ?: return null
         val intervals = slotsToOffIntervals(slots)
 
-        // Optional tomorrow schedule
+        // 3. Графік на завтра (якщо з'являється після 17:00)
         val tomorrowRoot = root.optJSONObject("tomorrow")
-        val tomorrowSlots = if (tomorrowRoot != null) {
-            val tNode = findQueueNode(tomorrowRoot, queue, listOf("queues", "groups", "schedule", "data"))
-            if (tNode != null) parseNodeToSlots48(tNode) else null
-        } else {
-            val qObj = findQueueObject(root, queue)
-            val tVal = qObj?.opt("tomorrow")
-            if (tVal != null) parseNodeToSlots48(tVal) else null
-        }
+        val tomorrowSlots =
+            parseIndexArray(root.optJSONObject("tomorrow_queues_30m")?.optJSONArray(queue), isHalfHour = true)
+                ?: parseIndexArray(tomorrowRoot?.optJSONObject("queues_30m")?.optJSONArray(queue), isHalfHour = true)
+                ?: parseIndexArray(root.optJSONObject("tomorrow_queues")?.optJSONArray(queue), isHalfHour = false)
+                ?: parseIndexArray(tomorrowRoot?.optJSONObject("queues")?.optJSONArray(queue), isHalfHour = false)
 
         return DaySchedule(queue, slots, intervals, tomorrowSlots)
     }
 
-    private fun findQueueObject(root: JSONObject, queue: String): JSONObject? {
-        val containers = listOf("queues", "groups", "data", "schedule")
-        for (c in containers) {
-            val obj = root.optJSONObject(c)
-            if (obj != null && obj.has(queue)) {
-                return obj.optJSONObject(queue)
-            }
-        }
-        return root.optJSONObject(queue)
-    }
-
-    private fun findQueueNode(root: JSONObject, queue: String, containers: List<String>): Any? {
-        // 1. Direct queue key at root
-        if (root.has(queue)) {
-            val v = root.get(queue)
-            if (v is JSONObject && v.has("today")) return v.get("today")
-            if (v is JSONObject && v.has("slots")) return v.get("slots")
-            if (v is JSONObject && v.has("intervals")) return v.get("intervals")
-            return v
-        }
-        // 2. Inside container (e.g. root.today["2.1"] or root.queues["2.1"])
-        for (c in containers) {
-            val sub = root.optJSONObject(c) ?: continue
-            if (sub.has(queue)) {
-                val v = sub.get(queue)
-                if (v is JSONObject) {
-                    if (v.has("today")) return v.get("today")
-                    if (v.has("slots")) return v.get("slots")
-                    if (v.has("intervals")) return v.get("intervals")
-                    if (v.has("off")) return v.get("off")
+    private fun parseIndexArray(arr: JSONArray?, isHalfHour: Boolean): BooleanArray? {
+        if (arr == null) return null
+        val slots = BooleanArray(48) { true } // за замовчуванням світло є
+        for (i in 0 until arr.length()) {
+            val idx = arr.optInt(i, -1)
+            if (isHalfHour) {
+                if (idx in 0..47) {
+                    slots[idx] = false
                 }
-                return v
-            }
-            // Nested e.g. root.today.queues["2.1"]
-            for (c2 in listOf("queues", "groups", "data", "schedule")) {
-                val sub2 = sub.optJSONObject(c2)
-                if (sub2 != null && sub2.has(queue)) {
-                    return sub2.get(queue)
+            } else {
+                if (idx in 0..23) {
+                    slots[idx * 2] = false
+                    slots[idx * 2 + 1] = false
                 }
             }
         }
-        return null
-    }
-
-    private fun parseNodeToSlots48(node: Any): BooleanArray? {
-        // Case A: JSONArray
-        if (node is JSONArray) {
-            if (node.length() == 48) {
-                val slots = BooleanArray(48) { true }
-                for (i in 0 until 48) {
-                    slots[i] = isSlotLightOn(node.get(i))
-                }
-                return slots
-            }
-            if (node.length() == 24) {
-                val slots = BooleanArray(48) { true }
-                for (i in 0 until 24) {
-                    val on = isSlotLightOn(node.get(i))
-                    slots[i * 2] = on
-                    slots[i * 2 + 1] = on
-                }
-                return slots
-            }
-            // Array of interval strings ["02:00-06:00", ...] or objects [{start, end}]
-            val slots = BooleanArray(48) { true }
-            for (i in 0 until node.length()) {
-                val item = node.get(i)
-                when (item) {
-                    is String -> markOffIntervalsFromString(item, slots)
-                    is JSONObject -> {
-                        val s = item.optString("start", item.optString("from", ""))
-                        val e = item.optString("end", item.optString("to", ""))
-                        if (s.isNotEmpty() && e.isNotEmpty()) {
-                            markOffRange(parseTimeToMin(s), parseTimeToMin(e), slots)
-                        }
-                    }
-                }
-            }
-            return slots
-        }
-
-        // Case B: String of intervals "12:30-16:30, 23:00-24:00"
-        if (node is String) {
-            val slots = BooleanArray(48) { true }
-            markOffIntervalsFromString(node, slots)
-            return slots
-        }
-
-        // Case C: JSONObject with "slots", "intervals", "hours", or hour keys "0".."23"
-        if (node is JSONObject) {
-            for (k in listOf("slots", "intervals", "off", "outages", "today")) {
-                if (node.has(k)) {
-                    val res = parseNodeToSlots48(node.get(k))
-                    if (res != null) return res
-                }
-            }
-            // Hour map "0".."23" or "00".."23"
-            if (node.has("0") || node.has("00") || node.has("1")) {
-                val slots = BooleanArray(48) { true }
-                for (h in 0 until 24) {
-                    val v = node.opt(h.toString()) ?: node.opt(String.format("%02d", h)) ?: continue
-                    val on = isSlotLightOn(v)
-                    slots[h * 2] = on
-                    slots[h * 2 + 1] = on
-                }
-                return slots
-            }
-        }
-        return null
-    }
-
-    private fun isSlotLightOn(v: Any?): Boolean {
-        return when (v) {
-            is Boolean -> v
-            is Number -> v.toInt() == 1 || v.toInt() > 0 && v.toInt() != 2 // 1=on, 0=off
-            is String -> {
-                val s = v.trim().lowercase()
-                when (s) {
-                    "0", "off", "no", "false", "outage", "blackout", "definite", "red" -> false
-                    else -> true
-                }
-            }
-            else -> true
-        }
-    }
-
-    private val INTERVAL_REGEX = Regex("""(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})""")
-
-    private fun markOffIntervalsFromString(text: String, slots: BooleanArray) {
-        INTERVAL_REGEX.findAll(text).forEach { m ->
-            val s = parseTimeToMin(m.groupValues[1])
-            val e = parseTimeToMin(m.groupValues[2])
-            markOffRange(s, e, slots)
-        }
-    }
-
-    private fun parseTimeToMin(hhmm: String): Int {
-        val parts = hhmm.trim().split(":")
-        if (parts.size != 2) return -1
-        val h = parts[0].toIntOrNull() ?: return -1
-        val m = parts[1].toIntOrNull() ?: return -1
-        return (h * 60 + m).coerceIn(0, 1440)
-    }
-
-    private fun markOffRange(startMin: Int, endMin: Int, slots: BooleanArray) {
-        if (startMin < 0 || endMin <= startMin) return
-        val startIdx = (startMin / 30).coerceIn(0, 47)
-        val endIdx = ((endMin + 29) / 30).coerceIn(0, 48)
-        for (i in startIdx until endIdx) {
-            slots[i] = false
-        }
+        return slots
     }
 
     fun slotsToOffIntervals(slots: BooleanArray): List<TimeInterval> {
