@@ -65,12 +65,22 @@ jobs:
             mv work.apk odesa-svitlo.apk
           fi
 
+      - name: Extract commit message as changelog
+        id: changelog
+        run: |
+          MSG=$(git log -1 --pretty=%B | tr '\r' ' ')
+          {
+            echo 'text<<EOF'
+            echo "$MSG"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Світло Одеса v1.0.${{ github.run_number }}
-          body: Автоматична збірка #${{ github.run_number }}
+          body: ${{ steps.changelog.outputs.text }}
           files: odesa-svitlo.apk
           draft: false
           prerelease: false
