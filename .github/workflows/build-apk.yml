@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,15 +27,58 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Bump version from run number
+        run: |
+          if [ -f app/build.gradle.kts ]; then
+            sed -i -E "s/versionCode *= *[0-9]+/versionCode = ${{ github.run_number }}/" app/build.gradle.kts
+            sed -i -E "s/versionName *= *\"[^\"]*\"/versionName = \"1.0.${{ github.run_number }}\"/" app/build.gradle.kts
+          elif [ -f app/build.gradle ]; then
+            sed -i -E "s/versionCode +[0-9]+/versionCode ${{ github.run_number }}/" app/build.gradle
+            sed -i -E "s/versionName +\"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+          fi
+
+      - name: Build APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/odesa-svitlo.apk
+      - name: Sign APK with permanent key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk work.apk
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > release.jks
+            zip -d work.apk "META-INF/*" || true
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+            "$BUILD_TOOLS/zipalign" -f -p 4 work.apk aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks release.jks \
+              --ks-key-alias svitlo \
+              --ks-pass "pass:$KEYSTORE_PASS" \
+              --key-pass "pass:$KEYSTORE_PASS" \
+              --out odesa-svitlo.apk \
+              aligned.apk
+            "$BUILD_TOOLS/apksigner" verify odesa-svitlo.apk
+            rm -f release.jks work.apk aligned.apk
+          else
+            echo "WARNING: KEYSTORE_BASE64 not set, using debug signature"
+            mv work.apk odesa-svitlo.apk
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Світло Одеса v1.0.${{ github.run_number }}
+          body: Автоматична збірка #${{ github.run_number }}
+          files: odesa-svitlo.apk
+          draft: false
+          prerelease: false
+          make_latest: true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: odesa-svitlo-apk
-          path: app/build/outputs/apk/debug/odesa-svitlo.apk
+          path: odesa-svitlo.apk
           retention-days: 30
