@@ -22,6 +22,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.webkit.JavascriptInterface
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -39,11 +41,19 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import java.io.BufferedReader
+import java.io.ByteArrayInputStream
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
+
+    @Volatile
+    private var scheduleServedFromCache = false
 
     private val colCardBg = "#12192B"
     private val colCardBorder = "#243047"
@@ -67,6 +77,14 @@ class MainActivity : AppCompatActivity() {
         NotificationHelper.ensureChannel(this)
         requestNotificationPermissionIfNeeded()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                    return handleScheduleJsonRequest(request)
+                }
+            })
+        }
+
         swipeRefresh = findViewById(R.id.swipe_refresh)
         webView = findViewById(R.id.webview)
         val btnSettings: ImageButton = findViewById(R.id.btn_native_settings)
@@ -74,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setOnClickListener { showNativeSettingsDialog() }
 
         swipeRefresh.setOnRefreshListener {
+            scheduleServedFromCache = false
             webView.loadUrl(Prefs.SITE_URL)
             SyncWorker.enqueueNow(this)
         }
@@ -91,6 +110,13 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(WebAppBridge(), "AndroidBridge")
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                return handleScheduleJsonRequest(request)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
                 return if (url.startsWith("https://polyakovolega-ai.github.io/") || url.startsWith(OFFLINE_BASE_URL)) {
@@ -136,6 +162,61 @@ class MainActivity : AppCompatActivity() {
         SyncWorker.schedulePeriodic(this)
         SyncWorker.enqueueNow(this)
         AppUpdater.checkForUpdates(this, silent = true)
+    }
+
+    private fun handleScheduleJsonRequest(request: WebResourceRequest): WebResourceResponse? {
+        val urlStr = request.url.toString()
+        if (!urlStr.contains("schedule.json")) return null
+
+        val headers = mapOf(
+            "Access-Control-Allow-Origin" to "*",
+            "Cache-Control" to "no-store"
+        )
+
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.2")
+            }
+            val code = conn.responseCode
+            if (code == 200) {
+                val jsonText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+                conn.disconnect()
+                if (jsonText.trim().startsWith("{")) {
+                    Prefs.setCachedRawJson(this, jsonText)
+                    scheduleServedFromCache = false
+                    return WebResourceResponse(
+                        "application/json",
+                        "UTF-8",
+                        200,
+                        "OK",
+                        headers,
+                        ByteArrayInputStream(jsonText.toByteArray(Charsets.UTF_8))
+                    )
+                }
+            } else {
+                conn.disconnect()
+            }
+            buildCachedScheduleResponse(headers)
+        } catch (_: Exception) {
+            buildCachedScheduleResponse(headers)
+        }
+    }
+
+    private fun buildCachedScheduleResponse(headers: Map<String, String>): WebResourceResponse? {
+        scheduleServedFromCache = true
+        val cachedJson = Prefs.getCachedRawJson(this)
+        if (cachedJson.isEmpty()) return null
+        return WebResourceResponse(
+            "application/json",
+            "UTF-8",
+            200,
+            "OK",
+            headers,
+            ByteArrayInputStream(cachedJson.toByteArray(Charsets.UTF_8))
+        )
     }
 
     private fun showOfflineFallbackPage(reason: String) {
@@ -334,45 +415,31 @@ class MainActivity : AppCompatActivity() {
         val showNotices = Prefs.isShowNotices(this)
         val showHistory = Prefs.isShowHistory(this)
         val showFavorites = Prefs.isShowFavorites(this)
+        val isCacheFallback = scheduleServedFromCache
+        val lastSync = Prefs.getLastSync(this).ifEmpty { "раніше" }
 
         val js = """
             (function() {
-              window.__appUiCfg = {
-                weather: $showWeather,
-                notices: $showNotices,
-                history: $showHistory,
-                favorites: $showFavorites
-              };
-
               var style = document.getElementById('app-hide-css');
               if (!style) {
                 style = document.createElement('style');
                 style.id = 'app-hide-css';
-                style.textContent = '[data-app-hidden="1"] { display: none !important; }';
+                style.textContent = '.app-hide-block { display: none !important; }';
                 (document.head || document.documentElement).appendChild(style);
               }
 
               if (!document.getElementById('app-net-banner')) {
                 var banner = document.createElement('div');
                 banner.id = 'app-net-banner';
-                banner.style.cssText = 'display:none;position:fixed;top:10px;left:12px;right:12px;z-index:99999;background:#2A1B12;color:#FBBF24;border:1px solid #92400E;border-radius:12px;padding:10px 14px;font-size:12.5px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.6);align-items:center;justify-content:space-between;gap:10px;';
-                banner.innerHTML = '<span>⚠️ Немає зв\'язку з сервером • Показано кеш</span><button id="app-net-close" style="background:transparent;border:none;color:#FBBF24;font-size:16px;font-weight:700;padding:0 4px;">✕</button>';
-                document.body.appendChild(banner);
-
-                var dismissed = false;
-                document.getElementById('app-net-close').onclick = function() {
-                  dismissed = true;
-                  banner.style.display = 'none';
-                };
+                banner.style.cssText = 'display:none;position:sticky;top:0;z-index:9999;background:#2A1B12;color:#FBBF24;border-bottom:1px solid #92400E;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;';
+                banner.textContent = '⚠️ Немає зв\'язку з сервером • Показано збережений графік (оновлено о $lastSync)';
+                document.body.insertBefore(banner, document.body.firstChild);
 
                 function updateNetBanner() {
-                  if (!navigator.onLine && !dismissed) {
-                    banner.style.display = 'flex';
-                  } else {
-                    banner.style.display = 'none';
-                  }
+                  var show = (!navigator.onLine) || $isCacheFallback;
+                  banner.style.display = show ? 'block' : 'none';
                 }
-                window.addEventListener('offline', function() { dismissed = false; updateNetBanner(); });
+                window.addEventListener('offline', updateNetBanner);
                 window.addEventListener('online', updateNetBanner);
                 updateNetBanner();
               }
@@ -420,9 +487,9 @@ class MainActivity : AppCompatActivity() {
                   if (hasOtherMarker(cur.parentElement, marker)) {
                     if (!hasOtherMarker(cur, marker)) {
                       if (visible) {
-                        cur.removeAttribute('data-app-hidden');
+                        cur.classList.remove('app-hide-block');
                       } else {
-                        cur.setAttribute('data-app-hidden', '1');
+                        cur.classList.add('app-hide-block');
                       }
                     }
                     return;
@@ -431,25 +498,18 @@ class MainActivity : AppCompatActivity() {
                 }
               }
 
-              window.__applyAppUi = function() {
-                var c = window.__appUiCfg;
+              function applyAll() {
                 setCardVisible('Перевірити як прийде', false);
-                setCardVisible('Чорне море', c.weather);
-                setCardVisible('Міські сповіщення', c.notices);
-                setCardVisible('Історія змін за день', c.history);
-                setCardVisible('В обране', c.favorites);
-              };
-
-              window.__applyAppUi();
-
-              if (!window.__appUiObserver) {
-                var timer = null;
-                window.__appUiObserver = new MutationObserver(function() {
-                  if (timer) clearTimeout(timer);
-                  timer = setTimeout(window.__applyAppUi, 120);
-                });
-                window.__appUiObserver.observe(document.body, { childList: true, subtree: true });
+                setCardVisible('Чорне море', $showWeather);
+                setCardVisible('Міські сповіщення', $showNotices);
+                setCardVisible('Історія змін за день', $showHistory);
+                setCardVisible('В обране', $showFavorites);
               }
+
+              applyAll();
+              setTimeout(applyAll, 400);
+              setTimeout(applyAll, 1200);
+              setTimeout(applyAll, 2500);
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -1117,6 +1177,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun retryLoad() {
             runOnUiThread {
+                scheduleServedFromCache = false
                 webView.loadUrl(Prefs.SITE_URL)
                 SyncWorker.enqueueNow(this@MainActivity)
             }
