@@ -11,7 +11,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Build
+import android.view.View
 import android.widget.RemoteViews
+import android.widget.Toast
 
 class SvitloWidgetProvider : AppWidgetProvider() {
 
@@ -33,6 +36,22 @@ class SvitloWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_REFRESH = "ua.odesa.svitlo.ACTION_REFRESH_WIDGET"
 
+        fun requestPinWidget(ctx: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val mgr = AppWidgetManager.getInstance(ctx)
+                val provider = ComponentName(ctx, SvitloWidgetProvider::class.java)
+                if (mgr.isRequestPinAppWidgetSupported) {
+                    mgr.requestPinAppWidget(provider, null, null)
+                    return
+                }
+            }
+            Toast.makeText(
+                ctx,
+                "Затисніть порожнє місце на екрані → Віджети → Світло Одеса",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
         fun updateAllWidgets(ctx: Context) {
             val mgr = AppWidgetManager.getInstance(ctx)
             val ids = mgr.getAppWidgetIds(ComponentName(ctx, SvitloWidgetProvider::class.java))
@@ -46,6 +65,13 @@ class SvitloWidgetProvider : AppWidgetProvider() {
             val queue = Prefs.getQueue(ctx)
             val cachedSlotsStr = Prefs.getCachedSlots(ctx)
             val lastSync = Prefs.getLastSync(ctx)
+
+            if (Prefs.isWidgetTransparent(ctx)) {
+                views.setInt(R.id.widget_root, "setBackgroundColor", Color.parseColor("#660B1020"))
+            }
+
+            val showTimeline = Prefs.isWidgetShowTimeline(ctx)
+            views.setViewVisibility(R.id.widget_timeline, if (showTimeline) View.VISIBLE else View.GONE)
 
             views.setTextViewText(R.id.widget_queue, "⚡ Черга $queue")
             views.setTextViewText(
@@ -84,14 +110,15 @@ class SvitloWidgetProvider : AppWidgetProvider() {
                     "До кінця доби без змін"
                 }
                 views.setTextViewText(R.id.widget_next, nextText)
-                views.setImageViewBitmap(R.id.widget_timeline, renderTimelineBitmap(slots, nowMin))
+                if (showTimeline) {
+                    views.setImageViewBitmap(R.id.widget_timeline, renderTimelineBitmap(slots, nowMin))
+                }
             } else {
                 views.setTextViewText(R.id.widget_status, "Завантаження...")
                 views.setTextColor(R.id.widget_status, Color.parseColor("#FACC15"))
                 views.setTextViewText(R.id.widget_next, Prefs.getLastError(ctx).ifEmpty { "Натисніть ↻ для оновлення" })
             }
 
-            // Open app on tap
             val openIntent = Intent(ctx, MainActivity::class.java)
             val openPi = PendingIntent.getActivity(
                 ctx, 0, openIntent,
@@ -99,7 +126,6 @@ class SvitloWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, openPi)
 
-            // Refresh button
             val refreshIntent = Intent(ctx, SvitloWidgetProvider::class.java).apply {
                 action = ACTION_REFRESH
             }
