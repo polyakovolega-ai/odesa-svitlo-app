@@ -56,7 +56,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
-    private var modeTogglePill: TextView? = null
+    private lateinit var btnSettings: ImageButton
+
+    private var speedDialOverlay: FrameLayout? = null
+    private var updateDotBadge: View? = null
     private var settingsOverlay: View? = null
 
     @Volatile
@@ -95,15 +98,19 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh = findViewById(R.id.swipe_refresh)
         webView = findViewById(R.id.webview)
-        val btnSettings: ImageButton = findViewById(R.id.btn_native_settings)
+        btnSettings = findViewById(R.id.btn_native_settings)
 
-        btnSettings.setOnClickListener { openFullScreenSettings() }
-        setupFloatingModePill(btnSettings)
+        btnSettings.setOnClickListener {
+            if (speedDialOverlay != null) {
+                closeSpeedDial()
+            } else {
+                openSpeedDial()
+            }
+        }
+        setupGearUpdateBadge()
 
         swipeRefresh.setOnRefreshListener {
-            scheduleServedFromCache = false
-            webView.loadUrl(Prefs.SITE_URL)
-            SyncWorker.enqueueNow(this)
+            triggerManualRefresh(showToast = false)
         }
 
         webView.setBackgroundColor(Color.parseColor(colPageBg))
@@ -170,33 +177,25 @@ class MainActivity : AppCompatActivity() {
 
         SyncWorker.schedulePeriodic(this)
         SyncWorker.enqueueNow(this)
-        AppUpdater.checkForUpdates(this, silent = true)
+        AppUpdater.checkForUpdates(this, silent = true) {
+            refreshGearUpdateBadge()
+        }
     }
 
-    private fun setupFloatingModePill(btnSettings: ImageButton) {
+    private fun setupGearUpdateBadge() {
         val contentRoot = findViewById<ViewGroup>(android.R.id.content)
-        val pill = TextView(this).apply {
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(14), 0, dp(14), 0)
-            elevation = dp(6).toFloat()
-            setOnClickListener {
-                val nextCompact = !Prefs.isCompactMode(this@MainActivity)
-                Prefs.setCompactMode(this@MainActivity, nextCompact)
-                refreshModeTogglePill()
-                if (webView.url?.startsWith(OFFLINE_BASE_URL) != true) {
-                    applyWebUiConstructor()
-                }
-                Toast.makeText(
-                    this@MainActivity,
-                    if (nextCompact) "⚡ Компактний режим" else "⊞ Повний режим",
-                    Toast.LENGTH_SHORT
-                ).show()
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#EF4444"))
+                setStroke(dp(2), Color.parseColor(colPageBg))
             }
+            isClickable = false
+            isFocusable = false
+            elevation = dp(10).toFloat()
+            visibility = View.GONE
         }
-        modeTogglePill = pill
-        refreshModeTogglePill()
+        updateDotBadge = dot
 
         btnSettings.post {
             val loc = IntArray(2)
@@ -204,39 +203,210 @@ class MainActivity : AppCompatActivity() {
             val rootLoc = IntArray(2)
             contentRoot.getLocationInWindow(rootLoc)
 
-            val btnLeftInRoot = loc[0] - rootLoc[0]
-            val btnBottomInRoot = (loc[1] - rootLoc[1]) + btnSettings.height
-            val rightMargin = (contentRoot.width - btnLeftInRoot + dp(10)).coerceAtLeast(dp(72))
-            val bottomMargin = (contentRoot.height - btnBottomInRoot).coerceAtLeast(dp(16))
-            val targetHeight = btnSettings.height.coerceAtLeast(dp(44))
+            val btnLeft = loc[0] - rootLoc[0]
+            val btnTop = loc[1] - rootLoc[1]
+            val dotSize = dp(11)
 
-            val lp = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                targetHeight
-            ).apply {
-                gravity = Gravity.BOTTOM or Gravity.END
-                this.rightMargin = rightMargin
-                this.bottomMargin = bottomMargin
+            val lp = FrameLayout.LayoutParams(dotSize, dotSize).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = (btnLeft + btnSettings.width - dotSize + dp(1)).coerceAtLeast(0)
+                topMargin = (btnTop - dp(1)).coerceAtLeast(0)
             }
-            pill.layoutParams = lp
-            if (pill.parent == null) {
-                contentRoot.addView(pill)
+            dot.layoutParams = lp
+            if (dot.parent == null) {
+                contentRoot.addView(dot)
             }
+            refreshGearUpdateBadge()
         }
     }
 
-    private fun refreshModeTogglePill() {
-        val pill = modeTogglePill ?: return
-        val compact = Prefs.isCompactMode(this)
-        if (compact) {
-            pill.text = "⚡ Компактний"
-            pill.setTextColor(Color.parseColor("#FBBF24"))
-            pill.background = roundedBg("#1A1E2E", colAccent, 999)
-        } else {
-            pill.text = "⊞ Повний"
-            pill.setTextColor(Color.parseColor("#E2E8F0"))
-            pill.background = roundedBg(colCardBg, colPillBorder, 999)
+    private fun refreshGearUpdateBadge() {
+        val dot = updateDotBadge ?: return
+        val (currentBuild, _) = AppUpdater.getCurrentVersion(this)
+        val hasUpdate = Prefs.getLatestKnownBuild(this) > currentBuild
+        dot.visibility = if (hasUpdate) View.VISIBLE else View.GONE
+    }
+
+    private fun triggerManualRefresh(showToast: Boolean) {
+        scheduleServedFromCache = false
+        swipeRefresh.isRefreshing = true
+        webView.loadUrl(Prefs.SITE_URL)
+        SyncWorker.enqueueNow(this)
+        if (showToast) {
+            Toast.makeText(this, "🔄 Оновлення графіка...", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun openSpeedDial() {
+        if (speedDialOverlay != null || settingsOverlay != null) return
+
+        val contentRoot = findViewById<ViewGroup>(android.R.id.content)
+        val scale = Prefs.getFontScalePercent(this) / 100f
+        val compact = Prefs.isCompactMode(this)
+
+        val loc = IntArray(2)
+        btnSettings.getLocationInWindow(loc)
+        val rootLoc = IntArray(2)
+        contentRoot.getLocationInWindow(rootLoc)
+
+        val btnLeft = loc[0] - rootLoc[0]
+        val btnTop = loc[1] - rootLoc[1]
+        val btnW = btnSettings.width.coerceAtLeast(dp(48))
+        val btnH = btnSettings.height.coerceAtLeast(dp(48))
+        val rightMargin = (contentRoot.width - (btnLeft + btnW)).coerceAtLeast(dp(16))
+        val bottomAboveGear = (contentRoot.height - btnTop + dp(12)).coerceAtLeast(dp(76))
+
+        btnSettings.animate()
+            .rotation(45f)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#8A050811"))
+            isClickable = true
+            isFocusable = true
+            alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setOnClickListener { closeSpeedDial() }
+        }
+
+        // Прозора зона поверх шестірні, щоб повторне натискання на шестірню згортало меню
+        val gearCloseTarget = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = FrameLayout.LayoutParams(btnW, btnH).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = btnLeft.coerceAtLeast(0)
+                topMargin = btnTop.coerceAtLeast(0)
+            }
+            setOnClickListener { closeSpeedDial() }
+        }
+        backdrop.addView(gearCloseTarget)
+
+        val menuColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                this.rightMargin = rightMargin
+                this.bottomMargin = bottomAboveGear
+            }
+        }
+
+        fun makeDialItem(
+            label: String,
+            accentBorder: Boolean = false,
+            bottomGapDp: Int = 10,
+            onClick: () -> Unit
+        ): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 14f * scale
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (accentBorder) "#FBBF24" else colTextPrimary))
+                background = roundedBg(
+                    if (accentBorder) "#182034" else colCardBg,
+                    if (accentBorder) colAccent else colPillBorder,
+                    16
+                )
+                elevation = dp(8).toFloat()
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (bottomGapDp > 0) bottomMargin = dp(bottomGapDp)
+                }
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val itemSettings = makeDialItem("⚙️  Налаштування", accentBorder = false, bottomGapDp = 10) {
+            closeSpeedDial {
+                openFullScreenSettings()
+            }
+        }
+
+        val itemRefresh = makeDialItem("🔄  Оновити", accentBorder = false, bottomGapDp = 10) {
+            closeSpeedDial {
+                triggerManualRefresh(showToast = true)
+            }
+        }
+
+        val compactLabel = if (compact) "⊞  Повний вигляд" else "⚡  Компактний вигляд"
+        val itemCompact = makeDialItem(compactLabel, accentBorder = compact, bottomGapDp = 0) {
+            val nextCompact = !Prefs.isCompactMode(this)
+            Prefs.setCompactMode(this, nextCompact)
+            closeSpeedDial {
+                if (webView.url?.startsWith(OFFLINE_BASE_URL) != true) {
+                    applyWebUiConstructor()
+                }
+                Toast.makeText(
+                    this,
+                    if (nextCompact) "⚡ Компактний вигляд" else "⊞ Повний вигляд",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        menuColumn.addView(itemSettings)
+        menuColumn.addView(itemRefresh)
+        menuColumn.addView(itemCompact)
+        backdrop.addView(menuColumn)
+
+        speedDialOverlay = backdrop
+        contentRoot.addView(backdrop)
+
+        backdrop.animate()
+            .alpha(1f)
+            .setDuration(180L)
+            .start()
+
+        val itemsFromBottom = listOf(itemCompact, itemRefresh, itemSettings)
+        itemsFromBottom.forEachIndexed { idx, view ->
+            view.alpha = 0f
+            view.translationY = dp(14).toFloat()
+            view.scaleX = 0.94f
+            view.scaleY = 0.94f
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay(idx * 35L)
+                .setDuration(200L)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+        }
+    }
+
+    private fun closeSpeedDial(onClosed: (() -> Unit)? = null) {
+        val overlay = speedDialOverlay ?: run {
+            onClosed?.invoke()
+            return
+        }
+        speedDialOverlay = null
+
+        btnSettings.animate()
+            .rotation(0f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(160L)
+            .withEndAction {
+                (overlay.parent as? ViewGroup)?.removeView(overlay)
+                onClosed?.invoke()
+            }
+            .start()
     }
 
     private fun handleScheduleJsonRequest(request: WebResourceRequest): WebResourceResponse? {
@@ -253,7 +423,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OdesaSvitloApp/1.5")
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.6")
             }
             val code = conn.responseCode
             if (code == 200) {
@@ -819,6 +989,10 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (settingsOverlay != null) {
             closeFullScreenSettings()
+            return
+        }
+        if (speedDialOverlay != null) {
+            closeSpeedDial()
             return
         }
         if (webView.canGoBack()) {
@@ -1451,6 +1625,7 @@ class MainActivity : AppCompatActivity() {
         btnCheckUpdate.setOnClickListener {
             btnCheckUpdate.text = "Перевірка..."
             AppUpdater.checkForUpdates(this, silent = false) { newTag ->
+                refreshGearUpdateBadge()
                 if (newTag != null) {
                     btnCheckUpdate.text = "Оновити до $newTag"
                     btnCheckUpdate.setTextColor(Color.parseColor(colTextDark))
@@ -1492,7 +1667,6 @@ class MainActivity : AppCompatActivity() {
             Prefs.setWidgetShowTimeline(this, swWidgetTimeline.isChecked)
             Prefs.setWidgetTransparent(this, swWidgetTrans.isChecked)
 
-            refreshModeTogglePill()
             if (webView.url?.startsWith(OFFLINE_BASE_URL) == true) {
                 showOfflineFallbackPage("Немає підключення до інтернету")
             } else {
