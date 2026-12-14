@@ -1,5 +1,6 @@
 package ua.odesa.svitlo
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -81,18 +82,24 @@ data class DaySchedule(
 
 object ScheduleParser {
 
-    fun fetchAndParse(queue: String): DaySchedule? {
+    fun fetchAndParse(queue: String): DaySchedule? = fetchAndParse(null, queue)
+
+    fun fetchAndParse(ctx: Context?, queue: String): DaySchedule? {
         val url = URL("${Prefs.SCHEDULE_JSON_URL}?t=${System.currentTimeMillis()}")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 10000
             readTimeout = 10000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "OdesaSvitloApp/1.1")
+            setRequestProperty("User-Agent", "OdesaSvitloApp/1.2")
         }
         return try {
             if (conn.responseCode != 200) return null
             val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
-            parseJson(text, queue)
+            val parsed = parseJson(text, queue)
+            if (parsed != null && ctx != null) {
+                Prefs.setCachedRawJson(ctx, text)
+            }
+            parsed
         } finally {
             conn.disconnect()
         }
