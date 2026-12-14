@@ -152,7 +152,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (request.isForMainFrame && errorResponse.statusCode >= 400) {
                     swipeRefresh.isRefreshing = false
-                    showOfflineFallbackPage("Сервер тимчасово недоступний (помилка ${errorResponse.statusCode})")
+                    showOfflineFallbackPage("Сервер тимчасово недоступний (код ${errorResponse.statusCode})")
                 }
             }
         }
@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OdesaSvitloApp/1.2")
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.3")
             }
             val code = conn.responseCode
             if (code == 200) {
@@ -326,23 +326,19 @@ class MainActivity : AppCompatActivity() {
               <style>
                 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
                 body { background: #0B1020; color: #F8FAFC; padding: 12px 12px 76px 12px; }
-                .offline-banner {
-                  background: #2A1B12; border: 1px solid #92400E; border-radius: 16px;
-                  padding: 12px 14px; margin-bottom: 12px;
-                  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-                }
-                .ob-title { color: #FBBF24; font-size: 13.5px; font-weight: 700; }
-                .ob-sub { color: #CBD5E1; font-size: 12px; margin-top: 3px; }
-                .btn-retry {
-                  background: #F59E0B; color: #0B1020; border: none; border-radius: 10px;
-                  padding: 9px 13px; font-size: 13px; font-weight: 700; white-space: nowrap;
-                }
                 .header {
                   background: #12192B; border: 1px solid #243047; border-radius: 16px;
                   padding: 12px 14px; margin-bottom: 12px;
                   display: flex; align-items: center; justify-content: space-between;
                 }
-                .h-title { font-size: 15px; font-weight: 700; }
+                .h-left { display: flex; align-items: center; gap: 10px; }
+                .bolt-circle {
+                  width: 34px; height: 34px; border-radius: 50%;
+                  background: #231E18; border: 1px solid #F59E0B;
+                  display: flex; align-items: center; justify-content: center;
+                  color: #FACC15; font-size: 16px;
+                }
+                .h-title { font-size: 16px; font-weight: 800; color: #FBBF24; cursor: pointer; }
                 .h-sub { font-size: 11.5px; color: #94A3B8; margin-top: 2px; }
                 .q-pill {
                   background: #F59E0B; color: #0B1020; font-weight: 800; font-size: 13px;
@@ -383,26 +379,57 @@ class MainActivity : AppCompatActivity() {
                   background: #2C1822; color: #FCA5A5; border: 1px solid #5B2333;
                   font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
                 }
+                .modal-backdrop {
+                  display: none; position: fixed; inset: 0; z-index: 99999;
+                  background: rgba(5, 8, 17, 0.8); align-items: center; justify-content: center; padding: 16px;
+                }
+                .modal-card {
+                  background: #12192B; border: 1px solid #2E3B56; border-radius: 20px;
+                  padding: 20px; max-width: 360px; width: 100%;
+                }
+                .m-title { font-size: 17px; font-weight: 800; color: #FBBF24; margin-bottom: 10px; }
+                .m-text { font-size: 13.5px; color: #CBD5E1; line-height: 1.45; margin-bottom: 12px; }
+                .m-status {
+                  background: #0F1F2E; border: 1px solid #1E3A4C; border-radius: 12px;
+                  padding: 10px 12px; font-size: 12.5px; color: #34D399; margin-bottom: 14px;
+                }
+                .m-actions { display: flex; gap: 8px; }
+                .m-btn {
+                  flex: 1; border: none; border-radius: 12px; padding: 11px;
+                  font-size: 13.5px; font-weight: 700; cursor: pointer;
+                }
               </style>
             </head>
             <body>
-              <div class="offline-banner">
-                <div>
-                  <div class="ob-title">⚠️ На даний момент зв'язок із сервером відсутній</div>
-                  <div class="ob-sub">$reason • Оновлено о $lastSync</div>
-                </div>
-                <button class="btn-retry" onclick="if(window.AndroidBridge) AndroidBridge.retryLoad()">Оновити</button>
-              </div>
-
               <div class="header">
-                <div>
-                  <div class="h-title">⚡ ДТЕК Одеса</div>
-                  <div class="h-sub">Автономний режим додатку</div>
+                <div class="h-left" onclick="document.getElementById('offline-modal').style.display='flex'">
+                  <div class="bolt-circle">⚡</div>
+                  <div>
+                    <div class="h-title">Офлайн <span style="font-size:13px;opacity:0.85;">ⓘ</span></div>
+                    <div class="h-sub">Натисніть для пояснення</div>
+                  </div>
                 </div>
                 <div class="q-pill">Черга $queue</div>
               </div>
 
               $scheduleHtml
+
+              <div id="offline-modal" class="modal-backdrop" onclick="if(event.target===this) this.style.display='none'">
+                <div class="modal-card">
+                  <div class="m-title">📡 Автономний режим (Офлайн)</div>
+                  <div class="m-text">
+                    $reason.<br><br>
+                    Зараз додаток показує останній збережений у пам'яті графік для черги <b>$queue</b>, щоб ви бачили інтервали та таймер навіть без мережі.
+                  </div>
+                  <div class="m-status">✓ Останнє оновлення: $lastSync</div>
+                  <div class="m-actions">
+                    <button class="m-btn" style="background:#1B2438;color:#F8FAFC;border:1px solid #2E3B56"
+                      onclick="if(window.AndroidBridge) AndroidBridge.retryLoad()">Оновити</button>
+                    <button class="m-btn" style="background:#F59E0B;color:#0B1020"
+                      onclick="document.getElementById('offline-modal').style.display='none'">Зрозуміло</button>
+                  </div>
+                </div>
+              </div>
             </body>
             </html>
         """.trimIndent()
@@ -416,7 +443,8 @@ class MainActivity : AppCompatActivity() {
         val showHistory = Prefs.isShowHistory(this)
         val showFavorites = Prefs.isShowFavorites(this)
         val isCacheFallback = scheduleServedFromCache
-        val lastSync = Prefs.getLastSync(this).ifEmpty { "раніше" }
+        val safeLastSync = Prefs.getLastSync(this).ifEmpty { "раніше" }.replace("'", "\\'")
+        val safeQueue = Prefs.getQueue(this).replace("'", "\\'")
 
         val js = """
             (function() {
@@ -428,20 +456,108 @@ class MainActivity : AppCompatActivity() {
                 (document.head || document.documentElement).appendChild(style);
               }
 
-              if (!document.getElementById('app-net-banner')) {
-                var banner = document.createElement('div');
-                banner.id = 'app-net-banner';
-                banner.style.cssText = 'display:none;position:sticky;top:0;z-index:9999;background:#2A1B12;color:#FBBF24;border-bottom:1px solid #92400E;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;';
-                banner.textContent = '⚠️ Немає зв\'язку з сервером • Показано збережений графік (оновлено о $lastSync)';
-                document.body.insertBefore(banner, document.body.firstChild);
+              var oldBanner = document.getElementById('app-net-banner');
+              if (oldBanner) oldBanner.remove();
 
-                function updateNetBanner() {
-                  var show = (!navigator.onLine) || $isCacheFallback;
-                  banner.style.display = show ? 'block' : 'none';
+              function ensureOfflineModal() {
+                if (document.getElementById('app-offline-modal')) return;
+                var modal = document.createElement('div');
+                modal.id = 'app-offline-modal';
+                modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:99999;background:rgba(5,8,17,0.8);align-items:center;justify-content:center;padding:16px;';
+                modal.innerHTML =
+                  '<div style="background:#12192B;border:1px solid #2E3B56;border-radius:20px;padding:20px;max-width:360px;width:100%;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif;box-shadow:0 20px 40px rgba(0,0,0,0.6);">' +
+                    '<div style="font-size:17px;font-weight:800;color:#FBBF24;margin-bottom:10px;">📡 Автономний режим (Офлайн)</div>' +
+                    '<div style="font-size:13.5px;color:#CBD5E1;line-height:1.45;margin-bottom:12px;">' +
+                      'На даний момент зв\'язок із сервером відсутній або вимкнено інтернет.<br><br>' +
+                      'Додаток показує останній збережений у пам\'яті графік для черги <b style="color:#F8FAFC;">$safeQueue</b>, щоб ви бачили інтервали та таймер навіть без мережі.' +
+                    '</div>' +
+                    '<div style="background:#0F1F2E;border:1px solid #1E3A4C;border-radius:12px;padding:10px 12px;font-size:12.5px;color:#34D399;margin-bottom:14px;">' +
+                      '✓ Останнє оновлення: $safeLastSync' +
+                    '</div>' +
+                    '<div style="display:flex;gap:8px;">' +
+                      '<button id="app-offline-retry" style="flex:1;background:#1B2438;color:#F8FAFC;border:1px solid #2E3B56;border-radius:12px;padding:11px;font-size:13.5px;font-weight:700;cursor:pointer;">Оновити</button>' +
+                      '<button id="app-offline-close" style="flex:1;background:#F59E0B;color:#0B1020;border:none;border-radius:12px;padding:11px;font-size:13.5px;font-weight:700;cursor:pointer;">Зрозуміло</button>' +
+                    '</div>' +
+                  '</div>';
+                document.body.appendChild(modal);
+
+                modal.addEventListener('click', function(e) {
+                  if (e.target === modal) modal.style.display = 'none';
+                });
+                document.getElementById('app-offline-close').addEventListener('click', function() {
+                  modal.style.display = 'none';
+                });
+                document.getElementById('app-offline-retry').addEventListener('click', function() {
+                  modal.style.display = 'none';
+                  if (window.AndroidBridge) window.AndroidBridge.retryLoad();
+                });
+              }
+
+              function findHeaderTitle() {
+                var all = document.querySelectorAll('h1, h2, h3, div, span, p');
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  if (el.dataset && el.dataset.appOfflineTitle === '1') return el;
+                  if (el.children.length === 0) {
+                    var t = (el.textContent || '').trim();
+                    if (t === 'ДТЕК Одеса') return el;
+                  }
                 }
-                window.addEventListener('offline', updateNetBanner);
-                window.addEventListener('online', updateNetBanner);
-                updateNetBanner();
+                return null;
+              }
+
+              function findSiteOfflinePill() {
+                var all = document.querySelectorAll('div, span, p');
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  if (el.children.length === 0) {
+                    var t = (el.textContent || '').trim();
+                    if (t.indexOf('ОФЛАЙН') !== -1 && t.indexOf('КЕШ') !== -1) return el;
+                  }
+                }
+                return null;
+              }
+
+              function updateOfflineHeader() {
+                ensureOfflineModal();
+                var isOffline = (!navigator.onLine) || $isCacheFallback;
+                var titleEl = findHeaderTitle();
+                var sitePill = findSiteOfflinePill();
+
+                if (titleEl) {
+                  if (!titleEl.dataset.origText) {
+                    titleEl.dataset.origText = (titleEl.textContent || '').trim();
+                    titleEl.dataset.appOfflineTitle = '1';
+                    titleEl.addEventListener('click', function(e) {
+                      if (titleEl.dataset.isOfflineNow === '1') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        var m = document.getElementById('app-offline-modal');
+                        if (m) m.style.display = 'flex';
+                      }
+                    });
+                  }
+
+                  if (isOffline) {
+                    titleEl.dataset.isOfflineNow = '1';
+                    titleEl.innerHTML = 'Офлайн <span style="font-size:13px;opacity:0.85;">ⓘ</span>';
+                    titleEl.style.color = '#FBBF24';
+                    titleEl.style.cursor = 'pointer';
+                    if (sitePill) sitePill.style.display = 'none';
+                  } else {
+                    titleEl.dataset.isOfflineNow = '0';
+                    titleEl.textContent = titleEl.dataset.origText || 'ДТЕК Одеса';
+                    titleEl.style.color = '';
+                    titleEl.style.cursor = '';
+                    if (sitePill) sitePill.style.display = '';
+                  }
+                }
+              }
+
+              if (!window._appOfflineBound) {
+                window._appOfflineBound = true;
+                window.addEventListener('offline', updateOfflineHeader);
+                window.addEventListener('online', updateOfflineHeader);
               }
 
               var allMarkers = [
@@ -499,6 +615,7 @@ class MainActivity : AppCompatActivity() {
               }
 
               function applyAll() {
+                updateOfflineHeader();
                 setCardVisible('Перевірити як прийде', false);
                 setCardVisible('Чорне море', $showWeather);
                 setCardVisible('Міські сповіщення', $showNotices);
