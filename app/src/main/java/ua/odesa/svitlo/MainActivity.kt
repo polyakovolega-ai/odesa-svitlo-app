@@ -96,30 +96,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 swipeRefresh.isRefreshing = false
-                val js = """
-                    (function() {
-                      function patchAppUi() {
-                        document.querySelectorAll('*').forEach(function(el) {
-                          if (el.children.length === 0 && el.textContent && el.textContent.indexOf('не підтримує сповіщення') !== -1) {
-                            el.textContent = '✓ Сповіщення працюють через додаток (точні будильники)';
-                            el.style.color = '#34D399';
-                          }
-                          if (el.tagName === 'BUTTON' && el.textContent && el.textContent.indexOf('Перевірити як прийде') !== -1 && !el.dataset.appPatched) {
-                            el.dataset.appPatched = '1';
-                            el.addEventListener('click', function(e) {
-                              e.preventDefault();
-                              e.stopImmediatePropagation();
-                              if (window.AndroidBridge) window.AndroidBridge.testNotification();
-                            }, true);
-                          }
-                        });
-                      }
-                      patchAppUi();
-                      setTimeout(patchAppUi, 800);
-                      setTimeout(patchAppUi, 2000);
-                    })();
-                """.trimIndent()
-                view.evaluateJavascript(js, null)
+                applyWebUiConstructor()
             }
         }
 
@@ -127,6 +104,55 @@ class MainActivity : AppCompatActivity() {
 
         SyncWorker.schedulePeriodic(this)
         SyncWorker.enqueueNow(this)
+    }
+
+    private fun applyWebUiConstructor() {
+        val showWeather = Prefs.isShowWeather(this)
+        val showNotices = Prefs.isShowNotices(this)
+        val showHistory = Prefs.isShowHistory(this)
+        val showFavorites = Prefs.isShowFavorites(this)
+
+        val js = """
+            (function() {
+              function setCardVisibleByMarker(marker, visible) {
+                var all = document.querySelectorAll('*');
+                var leaf = null;
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  if (el.children.length === 0 && el.textContent && el.textContent.indexOf(marker) !== -1) {
+                    leaf = el;
+                    break;
+                  }
+                }
+                if (!leaf) return;
+                var cur = leaf;
+                while (cur && cur.parentElement && cur.parentElement.tagName !== 'BODY') {
+                  var pTxt = cur.parentElement.textContent || '';
+                  if (pTxt.indexOf('ДТЕК Одеса') !== -1 && pTxt.indexOf('Інтервали за графіком') !== -1) {
+                    var cTxt = cur.textContent || '';
+                    if (cTxt.indexOf('ДТЕК Одеса') === -1 && cTxt.indexOf('Інтервали за графіком') === -1) {
+                      cur.style.display = visible ? '' : 'none';
+                    }
+                    return;
+                  }
+                  cur = cur.parentElement;
+                }
+              }
+
+              function applyAll() {
+                setCardVisibleByMarker('Перевірити як прийде', false);
+                setCardVisibleByMarker('Чорне море', $showWeather);
+                setCardVisibleByMarker('Міські сповіщення', $showNotices);
+                setCardVisibleByMarker('Історія змін за день', $showHistory);
+                setCardVisibleByMarker('В обране', $showFavorites);
+              }
+
+              applyAll();
+              setTimeout(applyAll, 600);
+              setTimeout(applyAll, 1600);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     override fun onBackPressed() {
@@ -158,9 +184,7 @@ class MainActivity : AppCompatActivity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(Color.parseColor(fillHex))
-            if (strokeHex != null) {
-                setStroke(dp(1), Color.parseColor(strokeHex))
-            }
+            if (strokeHex != null) setStroke(dp(1), Color.parseColor(strokeHex))
         }
     }
 
@@ -174,10 +198,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showStyledDialog(dialog: Dialog) {
         dialog.show()
+        val maxH = (resources.displayMetrics.heightPixels * 0.88).toInt()
         dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            (resources.displayMetrics.widthPixels * 0.93).toInt(),
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        dialog.window?.decorView?.post {
+            if (dialog.window?.decorView?.height ?: 0 > maxH) {
+                dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.93).toInt(), maxH)
+            }
+        }
     }
 
     private fun createStyledSwitch(checked: Boolean): SwitchCompat {
@@ -203,76 +233,59 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showNativeSettingsDialog() {
-        var selectedQueue = Prefs.getQueue(this)
-        var selectedRemind = Prefs.getRemindMinutes(this)
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(colCardBg, colCardBorder, 22)
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-        }
-
-        val title = TextView(this).apply {
-            text = "Налаштування додатку"
-            setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 19f
+    private fun makeSectionHeader(textStr: String): TextView {
+        return TextView(this).apply {
+            text = textStr.uppercase()
+            setTextColor(Color.parseColor(colAccent))
+            textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
         }
-        val subtitle = TextView(this).apply {
-            text = "Віджет та локальні будильники"
-            setTextColor(Color.parseColor(colTextMuted))
-            textSize = 13f
-            setPadding(0, dp(3), 0, dp(16))
-        }
-        card.addView(title)
-        card.addView(subtitle)
+    }
 
-        val queueRow = LinearLayout(this).apply {
+    private fun makeSwitchRow(titleText: String, subText: String, sw: SwitchCompat, topPadDp: Int = 0): LinearLayout {
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            if (topPadDp > 0) setPadding(0, dp(topPadDp), 0, 0)
         }
-        val queueLabel = TextView(this).apply {
-            text = "Ваша черга:"
-            setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 15f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val queuePill = TextView(this).apply {
-            text = "Черга $selectedQueue  ⌄"
-            setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            background = roundedBg(colPillBg, colPillBorder, 12)
-            setPadding(dp(16), dp(9), dp(16), dp(9))
-        }
-        queuePill.setOnClickListener {
-            showQueuePickerDialog(selectedQueue) { picked ->
-                selectedQueue = picked
-                queuePill.text = "Черга $selectedQueue  ⌄"
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
             }
         }
-        queueRow.addView(queueLabel)
-        queueRow.addView(queuePill)
-        card.addView(queueRow)
-
-        val remindLabel = TextView(this).apply {
-            text = "За скільки хвилин попереджати:"
+        val t = TextView(this).apply {
+            text = titleText
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+        }
+        val s = TextView(this).apply {
+            text = subText
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 13f
-            setPadding(0, dp(16), 0, dp(8))
+            textSize = 12f
         }
-        card.addView(remindLabel)
+        col.addView(t)
+        col.addView(s)
+        row.addView(col)
+        row.addView(sw)
+        return row
+    }
 
-        val remindValues = intArrayOf(15, 30, 45, 60)
-        val remindRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val remindPills = mutableListOf<TextView>()
+    private fun makePillSelector(
+        values: IntArray,
+        suffix: String,
+        initial: Int,
+        onSelected: (Int) -> Unit
+    ): LinearLayout {
+        var current = initial
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val pills = mutableListOf<TextView>()
 
-        fun refreshRemindPills() {
-            remindPills.forEachIndexed { i, tv ->
-                val active = remindValues[i] == selectedRemind
+        fun refresh() {
+            pills.forEachIndexed { i, tv ->
+                val active = values[i] == current
                 tv.background = roundedBg(
                     if (active) colAccent else colPillBg,
                     if (active) colAccent else colPillBorder,
@@ -282,77 +295,224 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        remindValues.forEachIndexed { i, minVal ->
+        values.forEachIndexed { i, v ->
             val pill = TextView(this).apply {
-                text = "$minVal хв"
+                text = "$v $suffix"
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(10))
+                setPadding(0, dp(9), 0, dp(9))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (i > 0) marginStart = dp(8)
                 }
                 setOnClickListener {
-                    selectedRemind = minVal
-                    refreshRemindPills()
+                    current = v
+                    refresh()
+                    onSelected(v)
                 }
             }
-            remindPills.add(pill)
-            remindRow.addView(pill)
+            pills.add(pill)
+            row.addView(pill)
         }
-        refreshRemindPills()
-        card.addView(remindRow)
+        refresh()
+        return row
+    }
+
+    private fun showNativeSettingsDialog() {
+        var selectedQueue = Prefs.getQueue(this)
+        var selectedRemind = Prefs.getRemindMinutes(this)
+        var selectedSync = Prefs.getSyncIntervalMinutes(this)
+        var quietStart = Prefs.getQuietStartHour(this)
+        var quietEnd = Prefs.getQuietEndHour(this)
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(colCardBg, colCardBorder, 22)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+
+        // Заголовок
+        card.addView(TextView(this).apply {
+            text = "Центр керування"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+        })
+        card.addView(TextView(this).apply {
+            text = "Графік, сповіщення, блоки екрана та віджет"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12.5f
+            setPadding(0, dp(3), 0, dp(14))
+        })
+
+        // 1. ЧЕРГА ТА ГРАФІК
+        card.addView(makeSectionHeader("Черга та оновлення"))
+
+        val queueRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        queueRow.addView(TextView(this).apply {
+            text = "Домашня черга:"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 14.5f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val queuePill = TextView(this).apply {
+            text = "Черга $selectedQueue  ⌄"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            background = roundedBg(colPillBg, colPillBorder, 12)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        queuePill.setOnClickListener {
+            showQueuePickerDialog(selectedQueue) { picked ->
+                selectedQueue = picked
+                queuePill.text = "Черга $selectedQueue  ⌄"
+            }
+        }
+        queueRow.addView(queuePill)
+        card.addView(queueRow)
+
+        card.addView(TextView(this).apply {
+            text = "Попереджати за:"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12.5f
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        card.addView(makePillSelector(intArrayOf(15, 30, 45, 60), "хв", selectedRemind) {
+            selectedRemind = it
+        })
+
+        card.addView(TextView(this).apply {
+            text = "Фонова перевірка графіка:"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12.5f
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        card.addView(makePillSelector(intArrayOf(15, 30, 60), "хв", selectedSync) {
+            selectedSync = it
+        })
+
         card.addView(makeDivider())
 
-        val swAlarms = createStyledSwitch(Prefs.isAlarmsEnabled(this))
-        card.addView(makeSwitchRow("Точні будильники", "Спрацьовують навіть у режимі сну", swAlarms))
+        // 2. РОЗУМНІ СПОВІЩЕННЯ
+        card.addView(makeSectionHeader("Сповіщення"))
+
+        val swOff = createStyledSwitch(Prefs.isNotifyBeforeOff(this))
+        card.addView(makeSwitchRow("Перед відключенням", "Нагадувати, коли скоро зникне світло", swOff))
+
+        val swOn = createStyledSwitch(Prefs.isNotifyBeforeOn(this))
+        card.addView(makeSwitchRow("Перед подачею світла", "Нагадувати, коли світло скоро увімкнуть", swOn, 10))
 
         val swChanges = createStyledSwitch(Prefs.isChangeAlertsEnabled(this))
-        card.addView(
-            makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин", swChanges).apply {
-                setPadding(0, dp(12), 0, 0)
-            }
-        )
+        card.addView(makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин за день", swChanges, 10))
 
+        val swTomorrow = createStyledSwitch(Prefs.isNotifyTomorrowEnabled(this))
+        card.addView(makeSwitchRow("Графік на завтра", "Одне сповіщення, коли з'явиться розклад", swTomorrow, 10))
+
+        val swEmergency = createStyledSwitch(Prefs.isNotifyEmergencyEnabled(this))
+        card.addView(makeSwitchRow("Екстрені відключення", "Пріоритетний алерт при аваріях", swEmergency, 10))
+
+        val swQuiet = createStyledSwitch(Prefs.isQuietHoursEnabled(this))
+        card.addView(makeSwitchRow("Тихі години", "Не турбувати вночі (окрім аварій)", swQuiet, 10))
+
+        val quietIntervalPill = TextView(this).apply {
+            text = "Інтервал тиші: ${String.format("%02d:00 – %02d:00", quietStart, quietEnd)}  ✎"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 13f
+            gravity = Gravity.CENTER
+            background = roundedBg(colPillBg, colPillBorder, 12)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        quietIntervalPill.setOnClickListener {
+            showQuietHoursDialog(quietStart, quietEnd) { s, e ->
+                quietStart = s
+                quietEnd = e
+                quietIntervalPill.text = "Інтервал тиші: ${String.format("%02d:00 – %02d:00", quietStart, quietEnd)}  ✎"
+            }
+        }
+        card.addView(quietIntervalPill)
+
+        card.addView(makeDivider())
+
+        // 3. КОНСТРУКТОР БЛОКІВ ЕКРАНА
+        card.addView(makeSectionHeader("Блоки на екрані"))
+
+        val swWeather = createStyledSwitch(Prefs.isShowWeather(this))
+        card.addView(makeSwitchRow("Погода та Чорне море", "Температура, вітер, море", swWeather))
+
+        val swNotices = createStyledSwitch(Prefs.isShowNotices(this))
+        card.addView(makeSwitchRow("Міські сповіщення", "Новини про ремонти та аварії", swNotices, 10))
+
+        val swHistory = createStyledSwitch(Prefs.isShowHistory(this))
+        card.addView(makeSwitchRow("Історія змін за день", "Хронологія оновлень графіка", swHistory, 10))
+
+        val swFavorites = createStyledSwitch(Prefs.isShowFavorites(this))
+        card.addView(makeSwitchRow("Обране / Порівняти", "Верхня панель інших черг", swFavorites, 10))
+
+        card.addView(makeDivider())
+
+        // 4. ВІДЖЕТ
+        card.addView(makeSectionHeader("Віджет на робочий стіл"))
+
+        val swWidgetTimeline = createStyledSwitch(Prefs.isWidgetShowTimeline(this))
+        card.addView(makeSwitchRow("24-годинна шкала", "Кольорова лінія доби у віджеті", swWidgetTimeline))
+
+        val swWidgetTrans = createStyledSwitch(Prefs.isWidgetTransparent(this))
+        card.addView(makeSwitchRow("Напівпрозорий фон", "Краще поєднується зі шпалерами", swWidgetTrans, 10))
+
+        val btnPinWidget = TextView(this).apply {
+            text = "📌  Додати віджет на робочий стіл"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colPillBg, colPillBorder, 14)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        card.addView(btnPinWidget)
+
+        card.addView(makeDivider())
+
+        // Статус + Інструменти
         val lastSync = Prefs.getLastSync(this).ifEmpty { "ще не було" }
         val intervals = Prefs.getCachedIntervals(this).ifEmpty { "—" }
-        val statusBox = TextView(this).apply {
+        card.addView(TextView(this).apply {
             text = "✓ Оновлено о $lastSync\nСьогодні: $intervals"
             setTextColor(Color.parseColor("#34D399"))
             textSize = 12.5f
             background = roundedBg("#0F1F2E", "#1E3A4C", 12)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(14)
-            }
-        }
-        card.addView(statusBox)
+        })
 
         val btnTools = TextView(this).apply {
-            text = "Перевірка сповіщень та дозволи"
+            text = "Звук сповіщень, тест та дозволи"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 14f
+            textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colPillBg, colPillBorder, 14)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(12)
-            }
+            ).apply { topMargin = dp(10) }
         }
         card.addView(btnTools)
 
+        // Нижні кнопки
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(12)
-            }
+            ).apply { topMargin = dp(12) }
         }
 
         val btnCancel = TextView(this).apply {
@@ -386,14 +546,40 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { addView(card) }
         val dialog = createStyledDialog(scroll)
 
+        btnPinWidget.setOnClickListener {
+            dialog.dismiss()
+            SvitloWidgetProvider.requestPinWidget(this)
+        }
         btnTools.setOnClickListener { showSystemPermissionsMenu() }
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnSave.setOnClickListener {
             Prefs.setQueue(this, selectedQueue)
             Prefs.setRemindMinutes(this, selectedRemind)
-            Prefs.setAlarmsEnabled(this, swAlarms.isChecked)
+            Prefs.setSyncIntervalMinutes(this, selectedSync)
+
+            Prefs.setNotifyBeforeOff(this, swOff.isChecked)
+            Prefs.setNotifyBeforeOn(this, swOn.isChecked)
             Prefs.setChangeAlertsEnabled(this, swChanges.isChecked)
+            Prefs.setNotifyTomorrowEnabled(this, swTomorrow.isChecked)
+            Prefs.setNotifyEmergencyEnabled(this, swEmergency.isChecked)
+
+            Prefs.setQuietHoursEnabled(this, swQuiet.isChecked)
+            Prefs.setQuietStartHour(this, quietStart)
+            Prefs.setQuietEndHour(this, quietEnd)
+
+            Prefs.setShowWeather(this, swWeather.isChecked)
+            Prefs.setShowNotices(this, swNotices.isChecked)
+            Prefs.setShowHistory(this, swHistory.isChecked)
+            Prefs.setShowFavorites(this, swFavorites.isChecked)
+
+            Prefs.setWidgetShowTimeline(this, swWidgetTimeline.isChecked)
+            Prefs.setWidgetTransparent(this, swWidgetTrans.isChecked)
+
+            applyWebUiConstructor()
+            SyncWorker.schedulePeriodic(this)
             SyncWorker.enqueueNow(this)
+            SvitloWidgetProvider.updateAllWidgets(this)
+
             Toast.makeText(this, "Збережено • Черга $selectedQueue", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
@@ -401,33 +587,86 @@ class MainActivity : AppCompatActivity() {
         showStyledDialog(dialog)
     }
 
-    private fun makeSwitchRow(titleText: String, subText: String, sw: SwitchCompat): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val col = LinearLayout(this).apply {
+    private fun showQuietHoursDialog(curStart: Int, curEnd: Int, onSaved: (Int, Int) -> Unit) {
+        var s = curStart
+        var e = curEnd
+
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(12)
+            background = roundedBg(colCardBg, colCardBorder, 22)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+        card.addView(TextView(this).apply {
+            text = "Тихі години"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(14))
+        })
+
+        fun makeStepper(label: String, initial: Int, onChange: (Int) -> Unit): LinearLayout {
+            var v = initial
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            val valView = TextView(this).apply {
+                text = String.format("%02d:00", v)
+                setTextColor(Color.parseColor(colTextPrimary))
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(14), 0, dp(14), 0)
+            }
+            fun stepBtn(txt: String, delta: Int) = TextView(this).apply {
+                text = txt
+                setTextColor(Color.parseColor(colTextPrimary))
+                textSize = 18f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                background = roundedBg(colPillBg, colPillBorder, 10)
+                setPadding(dp(16), dp(6), dp(16), dp(6))
+                setOnClickListener {
+                    v = (v + delta + 24) % 24
+                    valView.text = String.format("%02d:00", v)
+                    onChange(v)
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor(colTextMuted))
+                textSize = 14.5f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(stepBtn("−", -1))
+            row.addView(valView)
+            row.addView(stepBtn("+", 1))
+            return row
+        }
+
+        card.addView(makeStepper("Початок тиші:", s) { s = it })
+        card.addView(makeStepper("Кінець тиші:", e) { e = it })
+
+        val dialog = createStyledDialog(card)
+        val okBtn = TextView(this).apply {
+            text = "Готово"
+            setTextColor(Color.parseColor(colTextDark))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colAccent, colAccent, 14)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+            setOnClickListener {
+                onSaved(s, e)
+                dialog.dismiss()
             }
         }
-        val t = TextView(this).apply {
-            text = titleText
-            setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-        }
-        val s = TextView(this).apply {
-            text = subText
-            setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12f
-        }
-        col.addView(t)
-        col.addView(s)
-        row.addView(col)
-        row.addView(sw)
-        return row
+        card.addView(okBtn)
+        showStyledDialog(dialog)
     }
 
     private fun showQueuePickerDialog(current: String, onPicked: (String) -> Unit) {
@@ -436,14 +675,13 @@ class MainActivity : AppCompatActivity() {
             background = roundedBg(colCardBg, colCardBorder, 22)
             setPadding(dp(20), dp(20), dp(20), dp(20))
         }
-        val title = TextView(this).apply {
+        card.addView(TextView(this).apply {
             text = "Оберіть чергу"
             setTextColor(Color.parseColor(colTextPrimary))
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(14))
-        }
-        card.addView(title)
+        })
 
         val dialog = createStyledDialog(card)
 
@@ -452,9 +690,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    if (r > 0) topMargin = dp(8)
-                }
+                ).apply { if (r > 0) topMargin = dp(8) }
             }
             for (c in 0 until 3) {
                 val q = Prefs.ALL_QUEUES[r * 3 + c]
@@ -493,19 +729,18 @@ class MainActivity : AppCompatActivity() {
             background = roundedBg(colCardBg, colCardBorder, 22)
             setPadding(dp(20), dp(20), dp(20), dp(20))
         }
-        val title = TextView(this).apply {
-            text = "Перевірка та дозволи"
+        card.addView(TextView(this).apply {
+            text = "Звук, тест та дозволи"
             setTextColor(Color.parseColor(colTextPrimary))
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(14))
-        }
-        card.addView(title)
+        })
 
         val dialog = createStyledDialog(card)
 
         fun addActionButton(label: String, onClick: () -> Unit) {
-            val btn = TextView(this).apply {
+            card.addView(TextView(this).apply {
                 text = label
                 setTextColor(Color.parseColor(colTextPrimary))
                 textSize = 14f
@@ -514,15 +749,12 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(16), dp(13), dp(16), dp(13))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(10)
-                }
+                ).apply { bottomMargin = dp(10) }
                 setOnClickListener {
                     dialog.dismiss()
                     onClick()
                 }
-            }
-            card.addView(btn)
+            })
         }
 
         addActionButton("🔔  Надіслати тестове сповіщення") {
@@ -531,6 +763,10 @@ class MainActivity : AppCompatActivity() {
                 "⚡ ДТЕК Одеса • Черга ${Prefs.getQueue(this)}",
                 "Тестове локальне сповіщення (за ${Prefs.getRemindMinutes(this)} хв)."
             )
+        }
+
+        addActionButton("🎵  Вибрати звук сповіщення") {
+            NotificationHelper.openSoundSettings(this)
         }
 
         addActionButton("⏰  Дозволити точні будильники") {
@@ -555,15 +791,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val closeBtn = TextView(this).apply {
+        card.addView(TextView(this).apply {
             text = "Закрити"
             setTextColor(Color.parseColor(colTextMuted))
             textSize = 14f
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
             setOnClickListener { dialog.dismiss() }
-        }
-        card.addView(closeBtn)
+        })
 
         showStyledDialog(dialog)
     }
@@ -575,12 +810,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun syncSettings(queue: String, remindMinutes: Int, enabled: Boolean) {
             runOnUiThread {
-                if (queue in Prefs.ALL_QUEUES) {
-                    Prefs.setQueue(this@MainActivity, queue)
-                }
-                if (remindMinutes in listOf(10, 15, 20, 30, 45, 60)) {
-                    Prefs.setRemindMinutes(this@MainActivity, remindMinutes)
-                }
+                if (queue in Prefs.ALL_QUEUES) Prefs.setQueue(this@MainActivity, queue)
+                if (remindMinutes in listOf(10, 15, 20, 30, 45, 60)) Prefs.setRemindMinutes(this@MainActivity, remindMinutes)
                 Prefs.setAlarmsEnabled(this@MainActivity, enabled)
                 SyncWorker.enqueueNow(this@MainActivity)
             }
