@@ -214,6 +214,8 @@ object AppUpdater {
     }
 
     fun showChangelogHistoryDialog(activity: Activity) {
+        val scale = Prefs.getFontScalePercent(activity) / 100f
+        fun sp(base: Float) = base * scale
         fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
         fun bg(fill: String, stroke: String, r: Int) = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -233,14 +235,14 @@ object AppUpdater {
         card.addView(TextView(activity).apply {
             text = "Історія версій та змін"
             setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 18f
+            textSize = sp(18f)
             setTypeface(null, Typeface.BOLD)
         })
 
         card.addView(TextView(activity).apply {
             text = "Поточна версія: v$currentVer (збірка #$currentCode)"
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 12.5f
+            textSize = sp(12.5f)
             setPadding(0, dp(4), 0, dp(14))
         })
 
@@ -257,31 +259,33 @@ object AppUpdater {
         remoteSection.addView(TextView(activity).apply {
             text = "ОСТАННІ РЕЛІЗИ (GITHUB):"
             setTextColor(Color.parseColor("#F59E0B"))
-            textSize = 11f
+            textSize = sp(11f)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(6))
         })
         val remoteStatus = TextView(activity).apply {
             text = "Завантаження списку релізів..."
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 12.5f
+            textSize = sp(12.5f)
         }
         remoteSection.addView(remoteStatus)
         card.addView(remoteSection)
 
         // Вбудована історія ключових змін (доступна навіть в офлайні)
         val milestones = listOf(
-            "Автономне оновлення та блок «Про додаток»" to
-                "• Додано системне встановлення оновлень через PackageInstaller без згортання додатку.\n" +
-                "• Додано шкалу завантаження (0% → 100%) з лічильником мегабайтів і кнопкою «Встановити».\n" +
-                "• Додано фонові сповіщення про нові версії з описом змін із комітів.\n" +
-                "• Винесено розділ «Про додаток» з філософією та історією версій; прибрано згадки сторонніх брендів на користь «Світло Одеса».",
-            "Офлайн-режим та індикатор зв'язку" to
-                "• Додано локальне кешування графіка для роботи без інтернету.\n" +
-                "• Заголовок шапки при втраті зв'язку замінюється на індикатор «Офлайн ⓘ» зі спливаючим поясненням та кнопкою оновлення.",
-            "Розумні сповіщення, віджет і конструктор екрана" to
-                "• Локальні сповіщення перед відключенням та подачею світла, при зміні графіка, появі розкладу на завтра та екстрених відключеннях.\n" +
-                "• Тихі години, віджет робочого стола з 24-годинною шкалою та приховування зайвих блоків інтерфейсу."
+            "Повноекранні налаштування, компактний режим і шрифт" to
+                "• Повноекранний «Центр керування» із плавною анімацією відкриття та закріпленими кнопками.\n" +
+                "• Перемикач «Компактний / Повний» на головному екрані для швидкого переходу до мінімалістичного вигляду.\n" +
+                "• Регулювання розміру шрифту (100% / 115% / 130%) з адаптацією карток без накладання тексту.\n" +
+                "• Додано тумблер приховування блоку «Live-голосування».",
+            "Автономне оновлення та історія версій" to
+                "• Системне встановлення оновлень через PackageInstaller без згортання додатку.\n" +
+                "• Шкала завантаження (0% → 100%) з лічильником мегабайтів і кнопкою «Встановити».\n" +
+                "• Фонові сповіщення про нові версії з описом змін із комітів та перехід на бренд «Світло Одеса».",
+            "Офлайн-режим, сповіщення та віджет" to
+                "• Локальне кешування графіка для роботи без інтернету з індикатором «Офлайн ⓘ» у шапці.\n" +
+                "• Сповіщення перед відключенням/подачею світла, при зміні графіка, появі розкладу на завтра та аваріях.\n" +
+                "• Тихі години, віджет робочого стола з 24-годинною шкалою та конструктор блоків екрана."
         )
 
         val builtInBox = LinearLayout(activity).apply {
@@ -296,7 +300,7 @@ object AppUpdater {
         builtInBox.addView(TextView(activity).apply {
             text = "КЛЮЧОВІ ЕТАПИ РОЗВИТКУ:"
             setTextColor(Color.parseColor("#34D399"))
-            textSize = 11f
+            textSize = sp(11f)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(6))
         })
@@ -305,14 +309,14 @@ object AppUpdater {
             builtInBox.addView(TextView(activity).apply {
                 text = title
                 setTextColor(Color.parseColor("#F8FAFC"))
-                textSize = 13.5f
+                textSize = sp(13.5f)
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, if (idx > 0) dp(10) else 0, 0, dp(3))
             })
             builtInBox.addView(TextView(activity).apply {
                 text = body
                 setTextColor(Color.parseColor("#CBD5E1"))
-                textSize = 12.5f
+                textSize = sp(12.5f)
             })
         }
         card.addView(builtInBox)
@@ -320,7 +324,7 @@ object AppUpdater {
         val btnClose = TextView(activity).apply {
             text = "Закрити"
             setTextColor(Color.parseColor("#0B1020"))
-            textSize = 14f
+            textSize = sp(14f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = bg("#F59E0B", "#F59E0B", 14)
@@ -376,7 +380,7 @@ object AppUpdater {
                                             if (rel.buildCode == currentCode) "#34D399" else "#FBBF24"
                                         )
                                     )
-                                    textSize = 13f
+                                    textSize = sp(13f)
                                     setTypeface(null, Typeface.BOLD)
                                     setPadding(0, if (idx > 0) dp(8) else 0, 0, dp(2))
                                 })
@@ -384,7 +388,7 @@ object AppUpdater {
                                 remoteSection.addView(TextView(activity).apply {
                                     text = desc
                                     setTextColor(Color.parseColor("#CBD5E1"))
-                                    textSize = 12.5f
+                                    textSize = sp(12.5f)
                                 })
                             }
                         }
@@ -403,6 +407,8 @@ object AppUpdater {
     }
 
     private fun showUpdateDialog(activity: Activity, currentVer: String, info: ReleaseInfo) {
+        val scale = Prefs.getFontScalePercent(activity) / 100f
+        fun sp(base: Float) = base * scale
         fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
         fun bg(fill: String, stroke: String, r: Int) = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -420,14 +426,14 @@ object AppUpdater {
         card.addView(TextView(activity).apply {
             text = "Доступне оновлення ${info.tagName}"
             setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 18f
+            textSize = sp(18f)
             setTypeface(null, Typeface.BOLD)
         })
 
         val statusView = TextView(activity).apply {
             text = "Поточна версія: v$currentVer → ${info.tagName}"
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 13f
+            textSize = sp(13f)
             setPadding(0, dp(6), 0, dp(12))
         }
         card.addView(statusView)
@@ -445,14 +451,14 @@ object AppUpdater {
             notesBox.addView(TextView(activity).apply {
                 text = "ЩО НОВОГО:"
                 setTextColor(Color.parseColor("#F59E0B"))
-                textSize = 11f
+                textSize = sp(11f)
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, dp(4))
             })
             notesBox.addView(TextView(activity).apply {
                 text = info.changelog
                 setTextColor(Color.parseColor("#E2E8F0"))
-                textSize = 13f
+                textSize = sp(13f)
             })
             card.addView(notesBox)
         }
@@ -480,7 +486,7 @@ object AppUpdater {
         val pctLabel = TextView(activity).apply {
             text = "Підготовка: 0%"
             setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 12.5f
+            textSize = sp(12.5f)
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -488,7 +494,7 @@ object AppUpdater {
         val sizeLabel = TextView(activity).apply {
             text = ""
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 12f
+            textSize = sp(12f)
         }
 
         progressLabelsRow.addView(pctLabel)
@@ -528,7 +534,7 @@ object AppUpdater {
         val btnLater = TextView(activity).apply {
             text = "Пізніше"
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 14f
+            textSize = sp(14f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = bg("#1B2438", "#2E3B56", 14)
@@ -541,7 +547,7 @@ object AppUpdater {
         val btnUpdate = TextView(activity).apply {
             text = "Оновити"
             setTextColor(Color.parseColor("#0B1020"))
-            textSize = 14f
+            textSize = sp(14f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = bg("#F59E0B", "#F59E0B", 14)
@@ -574,7 +580,6 @@ object AppUpdater {
         btnUpdate.setOnClickListener {
             if (!ensureInstallPermission(activity)) return@setOnClickListener
 
-            // Якщо файл вже скачаний на 100% — одразу відкриваємо встановлення
             val readyFile = downloadedApkFile
             if (readyFile != null && readyFile.exists()) {
                 launchPackageInstaller(activity, readyFile, pctLabel)

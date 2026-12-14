@@ -21,6 +21,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.animation.DecelerateInterpolator
 import android.webkit.JavascriptInterface
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
@@ -31,6 +32,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -40,21 +42,27 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private var modeTogglePill: TextView? = null
+    private var settingsOverlay: View? = null
 
     @Volatile
     private var scheduleServedFromCache = false
 
+    private val colPageBg = "#0B1020"
     private val colCardBg = "#12192B"
     private val colCardBorder = "#243047"
     private val colPillBg = "#1B2438"
@@ -89,7 +97,8 @@ class MainActivity : AppCompatActivity() {
         webView = findViewById(R.id.webview)
         val btnSettings: ImageButton = findViewById(R.id.btn_native_settings)
 
-        btnSettings.setOnClickListener { showNativeSettingsDialog() }
+        btnSettings.setOnClickListener { openFullScreenSettings() }
+        setupFloatingModePill(btnSettings)
 
         swipeRefresh.setOnRefreshListener {
             scheduleServedFromCache = false
@@ -97,7 +106,7 @@ class MainActivity : AppCompatActivity() {
             SyncWorker.enqueueNow(this)
         }
 
-        webView.setBackgroundColor(Color.parseColor("#0B1020"))
+        webView.setBackgroundColor(Color.parseColor(colPageBg))
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -164,6 +173,72 @@ class MainActivity : AppCompatActivity() {
         AppUpdater.checkForUpdates(this, silent = true)
     }
 
+    private fun setupFloatingModePill(btnSettings: ImageButton) {
+        val contentRoot = findViewById<ViewGroup>(android.R.id.content)
+        val pill = TextView(this).apply {
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), 0, dp(14), 0)
+            elevation = dp(6).toFloat()
+            setOnClickListener {
+                val nextCompact = !Prefs.isCompactMode(this@MainActivity)
+                Prefs.setCompactMode(this@MainActivity, nextCompact)
+                refreshModeTogglePill()
+                if (webView.url?.startsWith(OFFLINE_BASE_URL) != true) {
+                    applyWebUiConstructor()
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (nextCompact) "⚡ Компактний режим" else "⊞ Повний режим",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        modeTogglePill = pill
+        refreshModeTogglePill()
+
+        btnSettings.post {
+            val loc = IntArray(2)
+            btnSettings.getLocationInWindow(loc)
+            val rootLoc = IntArray(2)
+            contentRoot.getLocationInWindow(rootLoc)
+
+            val btnLeftInRoot = loc[0] - rootLoc[0]
+            val btnBottomInRoot = (loc[1] - rootLoc[1]) + btnSettings.height
+            val rightMargin = (contentRoot.width - btnLeftInRoot + dp(10)).coerceAtLeast(dp(72))
+            val bottomMargin = (contentRoot.height - btnBottomInRoot).coerceAtLeast(dp(16))
+            val targetHeight = btnSettings.height.coerceAtLeast(dp(44))
+
+            val lp = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                targetHeight
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                this.rightMargin = rightMargin
+                this.bottomMargin = bottomMargin
+            }
+            pill.layoutParams = lp
+            if (pill.parent == null) {
+                contentRoot.addView(pill)
+            }
+        }
+    }
+
+    private fun refreshModeTogglePill() {
+        val pill = modeTogglePill ?: return
+        val compact = Prefs.isCompactMode(this)
+        if (compact) {
+            pill.text = "⚡ Компактний"
+            pill.setTextColor(Color.parseColor("#FBBF24"))
+            pill.background = roundedBg("#1A1E2E", colAccent, 999)
+        } else {
+            pill.text = "⊞ Повний"
+            pill.setTextColor(Color.parseColor("#E2E8F0"))
+            pill.background = roundedBg(colCardBg, colPillBorder, 999)
+        }
+    }
+
     private fun handleScheduleJsonRequest(request: WebResourceRequest): WebResourceResponse? {
         val urlStr = request.url.toString()
         if (!urlStr.contains("schedule.json")) return null
@@ -178,7 +253,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OdesaSvitloApp/1.4")
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.5")
             }
             val code = conn.responseCode
             if (code == 200) {
@@ -223,6 +298,8 @@ class MainActivity : AppCompatActivity() {
         val queue = Prefs.getQueue(this)
         val lastSync = Prefs.getLastSync(this).ifEmpty { "невідомо" }
         val slots = ScheduleParser.slotsFromCachedString(Prefs.getCachedSlots(this))
+        val scale = Prefs.getFontScalePercent(this) / 100f
+        fun fpx(base: Float): String = String.format(Locale.US, "%.1fpx", base * scale)
 
         val scheduleHtml = if (slots != null) {
             val nowMin = ScheduleParser.nowMinutesOfDay()
@@ -293,7 +370,7 @@ class MainActivity : AppCompatActivity() {
               <div class='card-title'>Графік на добу (офлайн-копія)</div>
               <div class='timeline-wrap'>
                 <div class='timeline'>$barsHtml</div>
-                <div class='now-pin' style='left:${String.format(java.util.Locale.US, "%.2f", nowPercent)}%'></div>
+                <div class='now-pin' style='left:${String.format(Locale.US, "%.2f", nowPercent)}%'></div>
               </div>
               <div class='hours-scale'>
                 <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
@@ -309,7 +386,7 @@ class MainActivity : AppCompatActivity() {
             """
             <div class='card' style='text-align:center;padding:28px 18px'>
               <div style='font-size:34px;margin-bottom:10px'>📡</div>
-              <div class='status-title' style='font-size:18px'>Збереженого графіка ще немає</div>
+              <div class='status-title' style='font-size:${fpx(18f)}'>Збереженого графіка ще немає</div>
               <div class='status-sub' style='margin-top:8px;line-height:1.45'>
                 Підключіться до мережі хоча б один раз, щоб додаток зберіг розклад для роботи без інтернету.
               </div>
@@ -325,37 +402,37 @@ class MainActivity : AppCompatActivity() {
               <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
               <style>
                 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-                body { background: #0B1020; color: #F8FAFC; padding: 12px 12px 76px 12px; }
+                body { background: #0B1020; color: #F8FAFC; padding: 12px 12px 84px 12px; }
                 .header {
                   background: #12192B; border: 1px solid #243047; border-radius: 16px;
                   padding: 12px 14px; margin-bottom: 12px;
-                  display: flex; align-items: center; justify-content: space-between;
+                  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
                 }
                 .h-left { display: flex; align-items: center; gap: 10px; }
                 .bolt-circle {
-                  width: 34px; height: 34px; border-radius: 50%;
+                  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
                   background: #231E18; border: 1px solid #F59E0B;
                   display: flex; align-items: center; justify-content: center;
                   color: #FACC15; font-size: 16px;
                 }
-                .h-title { font-size: 16px; font-weight: 800; color: #FBBF24; cursor: pointer; }
-                .h-sub { font-size: 11.5px; color: #94A3B8; margin-top: 2px; }
+                .h-title { font-size: ${fpx(16f)}; font-weight: 800; color: #FBBF24; cursor: pointer; }
+                .h-sub { font-size: ${fpx(11.5f)}; color: #94A3B8; margin-top: 2px; }
                 .q-pill {
-                  background: #F59E0B; color: #0B1020; font-weight: 800; font-size: 13px;
+                  background: #F59E0B; color: #0B1020; font-weight: 800; font-size: ${fpx(13f)};
                   padding: 6px 12px; border-radius: 10px;
                 }
                 .card {
                   background: #12192B; border: 1px solid #243047; border-radius: 18px;
                   padding: 15px; margin-bottom: 12px;
                 }
-                .badge { font-size: 11.5px; font-weight: 800; letter-spacing: 0.4px; margin-bottom: 6px; }
-                .status-title { font-size: 22px; font-weight: 800; }
-                .status-sub { font-size: 12.5px; color: #94A3B8; margin-top: 3px; }
+                .badge { font-size: ${fpx(11.5f)}; font-weight: 800; letter-spacing: 0.4px; margin-bottom: 6px; }
+                .status-title { font-size: ${fpx(22f)}; font-weight: 800; }
+                .status-sub { font-size: ${fpx(12.5f)}; color: #94A3B8; margin-top: 3px; }
                 .next-box {
                   margin-top: 12px; padding: 10px 12px; border-radius: 12px;
-                  background: rgba(11,16,32,0.55); font-size: 13px; color: #E2E8F0;
+                  background: rgba(11,16,32,0.55); font-size: ${fpx(13f)}; color: #E2E8F0; line-height: 1.4;
                 }
-                .card-title { font-size: 14px; font-weight: 700; margin-bottom: 12px; color: #E2E8F0; }
+                .card-title { font-size: ${fpx(14f)}; font-weight: 700; margin-bottom: 12px; color: #E2E8F0; }
                 .timeline-wrap { position: relative; padding: 4px 0; }
                 .timeline { display: flex; gap: 2px; height: 22px; }
                 .slot { flex: 1; border-radius: 3px; }
@@ -365,19 +442,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 .hours-scale {
                   display: flex; justify-content: space-between;
-                  font-size: 11px; color: #64748B; margin-top: 6px;
+                  font-size: ${fpx(11f)}; color: #64748B; margin-top: 6px;
                 }
                 .interval-item {
                   background: #172036; border: 1px solid #26334D; border-radius: 12px;
                   padding: 11px 13px; margin-top: 8px;
-                  display: flex; align-items: center; justify-content: space-between;
+                  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
                 }
-                .iv-time { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-                .dot-red { width: 8px; height: 8px; border-radius: 50%; background: #EF4444; display: inline-block; }
-                .iv-sub { font-size: 11.5px; color: #94A3B8; margin-top: 2px; padding-left: 16px; }
+                .iv-time { font-size: ${fpx(15f)}; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+                .dot-red { width: 8px; height: 8px; border-radius: 50%; background: #EF4444; display: inline-block; flex-shrink: 0; }
+                .iv-sub { font-size: ${fpx(11.5f)}; color: #94A3B8; margin-top: 2px; padding-left: 16px; }
                 .iv-badge {
                   background: #2C1822; color: #FCA5A5; border: 1px solid #5B2333;
-                  font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+                  font-size: ${fpx(12f)}; font-weight: 700; padding: 4px 10px; border-radius: 999px;
                 }
                 .modal-backdrop {
                   display: none; position: fixed; inset: 0; z-index: 99999;
@@ -387,16 +464,16 @@ class MainActivity : AppCompatActivity() {
                   background: #12192B; border: 1px solid #2E3B56; border-radius: 20px;
                   padding: 20px; max-width: 360px; width: 100%;
                 }
-                .m-title { font-size: 17px; font-weight: 800; color: #FBBF24; margin-bottom: 10px; }
-                .m-text { font-size: 13.5px; color: #CBD5E1; line-height: 1.45; margin-bottom: 12px; }
+                .m-title { font-size: ${fpx(17f)}; font-weight: 800; color: #FBBF24; margin-bottom: 10px; }
+                .m-text { font-size: ${fpx(13.5f)}; color: #CBD5E1; line-height: 1.45; margin-bottom: 12px; }
                 .m-status {
                   background: #0F1F2E; border: 1px solid #1E3A4C; border-radius: 12px;
-                  padding: 10px 12px; font-size: 12.5px; color: #34D399; margin-bottom: 14px;
+                  padding: 10px 12px; font-size: ${fpx(12.5f)}; color: #34D399; margin-bottom: 14px;
                 }
                 .m-actions { display: flex; gap: 8px; }
                 .m-btn {
                   flex: 1; border: none; border-radius: 12px; padding: 11px;
-                  font-size: 13.5px; font-weight: 700; cursor: pointer;
+                  font-size: ${fpx(13.5f)}; font-weight: 700; cursor: pointer;
                 }
               </style>
             </head>
@@ -438,10 +515,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyWebUiConstructor() {
-        val showWeather = Prefs.isShowWeather(this)
-        val showNotices = Prefs.isShowNotices(this)
-        val showHistory = Prefs.isShowHistory(this)
-        val showFavorites = Prefs.isShowFavorites(this)
+        val compact = Prefs.isCompactMode(this)
+        val showWeather = !compact && Prefs.isShowWeather(this)
+        val showNotices = !compact && Prefs.isShowNotices(this)
+        val showHistory = !compact && Prefs.isShowHistory(this)
+        val showFavorites = !compact && Prefs.isShowFavorites(this)
+        val showLiveVoting = !compact && Prefs.isShowLiveVoting(this)
+        val fontScalePct = Prefs.getFontScalePercent(this)
+
         val isCacheFallback = scheduleServedFromCache
         val safeLastSync = Prefs.getLastSync(this).ifEmpty { "раніше" }.replace("'", "\\'")
         val safeQueue = Prefs.getQueue(this).replace("'", "\\'")
@@ -560,10 +641,12 @@ class MainActivity : AppCompatActivity() {
                 window.addEventListener('online', updateOfflineHeader);
               }
 
-              var allMarkers = [
+              var protectedMarkers = [
                 'Світло Одеса',
                 'Графік на добу',
                 'Інтервали за графіком',
+                'До зміни статусу',
+                'Орієнтовне',
                 'Чорне море',
                 'Міські сповіщення',
                 'Історія змін за день',
@@ -571,10 +654,10 @@ class MainActivity : AppCompatActivity() {
                 'В обране'
               ];
 
-              function hasOtherMarker(el, ownMarker) {
+              function hasProtectedMarker(el, skipMarker) {
                 var txt = el.textContent || '';
-                for (var i = 0; i < allMarkers.length; i++) {
-                  if (allMarkers[i] !== ownMarker && txt.indexOf(allMarkers[i]) !== -1) {
+                for (var i = 0; i < protectedMarkers.length; i++) {
+                  if (protectedMarkers[i] !== skipMarker && txt.indexOf(protectedMarkers[i]) !== -1) {
                     return true;
                   }
                 }
@@ -600,8 +683,8 @@ class MainActivity : AppCompatActivity() {
                 var cur = findDeepest(marker);
                 if (!cur) return;
                 while (cur && cur.parentElement && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
-                  if (hasOtherMarker(cur.parentElement, marker)) {
-                    if (!hasOtherMarker(cur, marker)) {
+                  if (hasProtectedMarker(cur.parentElement, marker)) {
+                    if (!hasProtectedMarker(cur, marker)) {
                       if (visible) {
                         cur.classList.remove('app-hide-block');
                       } else {
@@ -614,6 +697,104 @@ class MainActivity : AppCompatActivity() {
                 }
               }
 
+              function setLiveVotingVisible(visible) {
+                var all = document.querySelectorAll('div, section, article, button, p, span, h1, h2, h3, h4, label');
+                var best = null;
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  var txt = (el.textContent || '').trim();
+                  if (!txt || txt.length > 350) continue;
+                  var isLiveMatch =
+                    /голосуван/i.test(txt) ||
+                    /\blive\b/i.test(txt) ||
+                    txt.indexOf('Чи є світло') !== -1 ||
+                    txt.indexOf('Підтвердити наявність') !== -1;
+                  if (isLiveMatch && !hasProtectedMarker(el, '')) {
+                    if (!best || txt.length <= (best.textContent || '').trim().length) {
+                      best = el;
+                    }
+                  }
+                }
+                if (!best) return;
+                var cur = best;
+                while (cur && cur.parentElement && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
+                  if (hasProtectedMarker(cur.parentElement, '')) {
+                    if (!hasProtectedMarker(cur, '')) {
+                      if (visible) {
+                        cur.classList.remove('app-hide-block');
+                      } else {
+                        cur.classList.add('app-hide-block');
+                      }
+                    }
+                    return;
+                  }
+                  cur = cur.parentElement;
+                }
+              }
+
+              function applyAdaptiveFontScale(pct) {
+                var scaleStyle = document.getElementById('app-font-scale-css');
+                if (!scaleStyle) {
+                  scaleStyle = document.createElement('style');
+                  scaleStyle.id = 'app-font-scale-css';
+                  (document.head || document.documentElement).appendChild(scaleStyle);
+                }
+
+                var nodes = document.querySelectorAll('div, span, p, a, button, label, h1, h2, h3, h4, small, strong, b');
+                if (pct === 100) {
+                  scaleStyle.textContent = '';
+                  for (var i = 0; i < nodes.length; i++) {
+                    var el = nodes[i];
+                    if (el.dataset && el.dataset.appOrigFs) {
+                      el.style.fontSize = el.dataset.appOrigInlineFs || '';
+                      delete el.dataset.appOrigFs;
+                    }
+                  }
+                  return;
+                }
+
+                var mult = pct / 100.0;
+                var heroMult = 1.0 + (mult - 1.0) * 0.45;
+                scaleStyle.textContent =
+                  'body, body * { box-sizing: border-box !important; }' +
+                  'div, section, article, header, footer, button, a, label, span, p { max-width: 100% !important; }';
+
+                for (var j = 0; j < nodes.length; j++) {
+                  var node = nodes[j];
+                  if (node.closest && node.closest('#app-offline-modal')) continue;
+
+                  var hasDirectText = false;
+                  for (var c = 0; c < node.childNodes.length; c++) {
+                    if (node.childNodes[c].nodeType === 3 && node.childNodes[c].nodeValue.trim().length > 0) {
+                      hasDirectText = true;
+                      break;
+                    }
+                  }
+                  if (!hasDirectText) continue;
+
+                  if (!node.dataset.appOrigFs) {
+                    var cs = window.getComputedStyle(node);
+                    var parsed = parseFloat(cs.fontSize);
+                    if (!parsed || isNaN(parsed)) continue;
+                    node.dataset.appOrigFs = String(parsed);
+                    node.dataset.appOrigInlineFs = node.style.fontSize || '';
+                  }
+
+                  var orig = parseFloat(node.dataset.appOrigFs);
+                  var factor = (orig >= 32) ? heroMult : mult;
+                  node.style.setProperty('font-size', (orig * factor).toFixed(1) + 'px', 'important');
+
+                  var parent = node.parentElement;
+                  if (parent && parent.children.length <= 6) {
+                    var pcs = window.getComputedStyle(parent);
+                    if (pcs.display === 'flex') {
+                      parent.style.flexWrap = 'wrap';
+                      parent.style.rowGap = '6px';
+                    }
+                  }
+                }
+              }
+
               function applyAll() {
                 updateOfflineHeader();
                 setCardVisible('Перевірити як прийде', false);
@@ -621,6 +802,8 @@ class MainActivity : AppCompatActivity() {
                 setCardVisible('Міські сповіщення', $showNotices);
                 setCardVisible('Історія змін за день', $showHistory);
                 setCardVisible('В обране', $showFavorites);
+                setLiveVotingVisible($showLiveVoting);
+                applyAdaptiveFontScale($fontScalePct);
               }
 
               applyAll();
@@ -634,6 +817,10 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (settingsOverlay != null) {
+            closeFullScreenSettings()
+            return
+        }
         if (webView.canGoBack()) {
             webView.goBack()
         } else {
@@ -705,23 +892,29 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
             ).apply {
-                topMargin = dp(14)
-                bottomMargin = dp(14)
+                topMargin = dp(16)
+                bottomMargin = dp(16)
             }
         }
     }
 
-    private fun makeSectionHeader(textStr: String): TextView {
+    private fun makeSectionHeader(textStr: String, scale: Float): TextView {
         return TextView(this).apply {
             text = textStr.uppercase()
             setTextColor(Color.parseColor(colAccent))
-            textSize = 11.5f
+            textSize = 11.5f * scale
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(10))
         }
     }
 
-    private fun makeSwitchRow(titleText: String, subText: String, sw: SwitchCompat, topPadDp: Int = 0): LinearLayout {
+    private fun makeSwitchRow(
+        titleText: String,
+        subText: String,
+        sw: SwitchCompat,
+        scale: Float,
+        topPadDp: Int = 0
+    ): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -736,13 +929,13 @@ class MainActivity : AppCompatActivity() {
         val t = TextView(this).apply {
             text = titleText
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 14.5f
+            textSize = 14.5f * scale
             setTypeface(null, Typeface.BOLD)
         }
         val s = TextView(this).apply {
             text = subText
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12f
+            textSize = 12f * scale
         }
         col.addView(t)
         col.addView(s)
@@ -755,6 +948,7 @@ class MainActivity : AppCompatActivity() {
         values: IntArray,
         suffix: String,
         initial: Int,
+        scale: Float,
         onSelected: (Int) -> Unit
     ): LinearLayout {
         var current = initial
@@ -775,11 +969,11 @@ class MainActivity : AppCompatActivity() {
 
         values.forEachIndexed { i, v ->
             val pill = TextView(this).apply {
-                text = "$v $suffix"
-                textSize = 13f
+                text = if (suffix.isEmpty()) "$v" else "$v$suffix"
+                textSize = 13f * scale
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setPadding(0, dp(9), 0, dp(9))
+                setPadding(dp(4), dp(10), dp(4), dp(10))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (i > 0) marginStart = dp(8)
                 }
@@ -796,34 +990,151 @@ class MainActivity : AppCompatActivity() {
         return row
     }
 
-    private fun showNativeSettingsDialog() {
+    private fun closeFullScreenSettings(onClosed: (() -> Unit)? = null) {
+        val overlay = settingsOverlay ?: run {
+            onClosed?.invoke()
+            return
+        }
+        settingsOverlay = null
+        overlay.animate()
+            .alpha(0f)
+            .translationY(dp(28).toFloat())
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                (overlay.parent as? ViewGroup)?.removeView(overlay)
+                onClosed?.invoke()
+            }
+            .start()
+    }
+
+    private fun openFullScreenSettings() {
+        if (settingsOverlay != null) return
+
+        val contentRoot = findViewById<ViewGroup>(android.R.id.content)
+        val scale = Prefs.getFontScalePercent(this) / 100f
+
         var selectedQueue = Prefs.getQueue(this)
         var selectedRemind = Prefs.getRemindMinutes(this)
         var selectedSync = Prefs.getSyncIntervalMinutes(this)
+        var selectedCompact = Prefs.isCompactMode(this)
+        var selectedFontPct = Prefs.getFontScalePercent(this)
         var quietStart = Prefs.getQuietStartHour(this)
         var quietEnd = Prefs.getQuietEndHour(this)
 
-        val card = LinearLayout(this).apply {
+        val rootOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(colCardBg, colCardBorder, 22)
-            setPadding(dp(20), dp(20), dp(20), dp(20))
+            setBackgroundColor(Color.parseColor(colPageBg))
+            isClickable = true
+            isFocusable = true
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
 
-        card.addView(TextView(this).apply {
+        // Закріплена верхня шапка
+        val headerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(colCardBg))
+            setPadding(dp(20), dp(28), dp(20), dp(14))
+        }
+        headerBar.addView(TextView(this).apply {
             text = "Центр керування"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 19f
+            textSize = 20f * scale
             setTypeface(null, Typeface.BOLD)
         })
-        card.addView(TextView(this).apply {
-            text = "Графік, сповіщення, блоки екрана та віджет"
+        headerBar.addView(TextView(this).apply {
+            text = "Графік, сповіщення, вигляд екрана та віджет"
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12.5f
-            setPadding(0, dp(3), 0, dp(14))
+            textSize = 12.5f * scale
+            setPadding(0, dp(3), 0, 0)
+        })
+        rootOverlay.addView(headerBar)
+
+        rootOverlay.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
         })
 
-        // 1. ЧЕРГА ТА ГРАФІК
-        card.addView(makeSectionHeader("Черга та оновлення"))
+        // Прокручуваний контент на всю висоту між шапкою та нижньою панеллю
+        val bodyCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(24))
+        }
+
+        // 1. ІНТЕРФЕЙС ТА ШРИФТ
+        bodyCol.addView(makeSectionHeader("Інтерфейс та шрифт", scale))
+
+        bodyCol.addView(TextView(this).apply {
+            text = "Режим головного екрана:"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12.5f * scale
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val pillFull = TextView(this).apply {
+            text = "⊞ Повний"
+            textSize = 13.5f * scale
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val pillCompact = TextView(this).apply {
+            text = "⚡ Компактний"
+            textSize = 13.5f * scale
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun refreshModePills() {
+            pillFull.background = roundedBg(
+                if (!selectedCompact) colAccent else colPillBg,
+                if (!selectedCompact) colAccent else colPillBorder,
+                12
+            )
+            pillFull.setTextColor(Color.parseColor(if (!selectedCompact) colTextDark else colTextPrimary))
+
+            pillCompact.background = roundedBg(
+                if (selectedCompact) colAccent else colPillBg,
+                if (selectedCompact) colAccent else colPillBorder,
+                12
+            )
+            pillCompact.setTextColor(Color.parseColor(if (selectedCompact) colTextDark else colTextPrimary))
+        }
+        pillFull.setOnClickListener {
+            selectedCompact = false
+            refreshModePills()
+        }
+        pillCompact.setOnClickListener {
+            selectedCompact = true
+            refreshModePills()
+        }
+        refreshModePills()
+        modeRow.addView(pillFull)
+        modeRow.addView(pillCompact)
+        bodyCol.addView(modeRow)
+
+        bodyCol.addView(TextView(this).apply {
+            text = "Розмір шрифту в додатку:"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12.5f * scale
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        bodyCol.addView(makePillSelector(intArrayOf(100, 115, 130), "%", selectedFontPct, scale) {
+            selectedFontPct = it
+        })
+
+        bodyCol.addView(makeDivider())
+
+        // 2. ЧЕРГА ТА ГРАФІК
+        bodyCol.addView(makeSectionHeader("Черга та оновлення", scale))
 
         val queueRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -832,16 +1143,16 @@ class MainActivity : AppCompatActivity() {
         queueRow.addView(TextView(this).apply {
             text = "Домашня черга:"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 14.5f
+            textSize = 14.5f * scale
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         val queuePill = TextView(this).apply {
             text = "Черга $selectedQueue  ⌄"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 14f
+            textSize = 14f * scale
             setTypeface(null, Typeface.BOLD)
             background = roundedBg(colPillBg, colPillBorder, 12)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(16), dp(9), dp(16), dp(9))
         }
         queuePill.setOnClickListener {
             showQueuePickerDialog(selectedQueue) { picked ->
@@ -850,61 +1161,61 @@ class MainActivity : AppCompatActivity() {
             }
         }
         queueRow.addView(queuePill)
-        card.addView(queueRow)
+        bodyCol.addView(queueRow)
 
-        card.addView(TextView(this).apply {
+        bodyCol.addView(TextView(this).apply {
             text = "Попереджати за:"
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12.5f
+            textSize = 12.5f * scale
             setPadding(0, dp(12), 0, dp(6))
         })
-        card.addView(makePillSelector(intArrayOf(15, 30, 45, 60), "хв", selectedRemind) {
+        bodyCol.addView(makePillSelector(intArrayOf(15, 30, 45, 60), " хв", selectedRemind, scale) {
             selectedRemind = it
         })
 
-        card.addView(TextView(this).apply {
+        bodyCol.addView(TextView(this).apply {
             text = "Фонова перевірка графіка:"
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12.5f
+            textSize = 12.5f * scale
             setPadding(0, dp(12), 0, dp(6))
         })
-        card.addView(makePillSelector(intArrayOf(15, 30, 60), "хв", selectedSync) {
+        bodyCol.addView(makePillSelector(intArrayOf(15, 30, 60), " хв", selectedSync, scale) {
             selectedSync = it
         })
 
-        card.addView(makeDivider())
+        bodyCol.addView(makeDivider())
 
-        // 2. РОЗУМНІ СПОВІЩЕННЯ
-        card.addView(makeSectionHeader("Сповіщення"))
+        // 3. РОЗУМНІ СПОВІЩЕННЯ
+        bodyCol.addView(makeSectionHeader("Сповіщення", scale))
 
         val swOff = createStyledSwitch(Prefs.isNotifyBeforeOff(this))
-        card.addView(makeSwitchRow("Перед відключенням", "Нагадувати, коли скоро зникне світло", swOff))
+        bodyCol.addView(makeSwitchRow("Перед відключенням", "Нагадувати, коли скоро зникне світло", swOff, scale))
 
         val swOn = createStyledSwitch(Prefs.isNotifyBeforeOn(this))
-        card.addView(makeSwitchRow("Перед подачею світла", "Нагадувати, коли світло скоро увімкнуть", swOn, 10))
+        bodyCol.addView(makeSwitchRow("Перед подачею світла", "Нагадувати, коли світло скоро увімкнуть", swOn, scale, 10))
 
         val swChanges = createStyledSwitch(Prefs.isChangeAlertsEnabled(this))
-        card.addView(makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин за день", swChanges, 10))
+        bodyCol.addView(makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин за день", swChanges, scale, 10))
 
         val swTomorrow = createStyledSwitch(Prefs.isNotifyTomorrowEnabled(this))
-        card.addView(makeSwitchRow("Графік на завтра", "Одне сповіщення, коли з'явиться розклад", swTomorrow, 10))
+        bodyCol.addView(makeSwitchRow("Графік на завтра", "Одне сповіщення, коли з'явиться розклад", swTomorrow, scale, 10))
 
         val swEmergency = createStyledSwitch(Prefs.isNotifyEmergencyEnabled(this))
-        card.addView(makeSwitchRow("Екстрені відключення", "Пріоритетний алерт при аваріях", swEmergency, 10))
+        bodyCol.addView(makeSwitchRow("Екстрені відключення", "Пріоритетний алерт при аваріях", swEmergency, scale, 10))
 
         val swQuiet = createStyledSwitch(Prefs.isQuietHoursEnabled(this))
-        card.addView(makeSwitchRow("Тихі години", "Не турбувати вночі (окрім аварій)", swQuiet, 10))
+        bodyCol.addView(makeSwitchRow("Тихі години", "Не турбувати вночі (окрім аварій)", swQuiet, scale, 10))
 
         val quietIntervalPill = TextView(this).apply {
             text = "Інтервал тиші: ${String.format("%02d:00 – %02d:00", quietStart, quietEnd)}  ✎"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 13f
+            textSize = 13f * scale
             gravity = Gravity.CENTER
             background = roundedBg(colPillBg, colPillBorder, 12)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
+            ).apply { topMargin = dp(10) }
         }
         quietIntervalPill.setOnClickListener {
             showQuietHoursDialog(quietStart, quietEnd) { s, e ->
@@ -913,59 +1224,73 @@ class MainActivity : AppCompatActivity() {
                 quietIntervalPill.text = "Інтервал тиші: ${String.format("%02d:00 – %02d:00", quietStart, quietEnd)}  ✎"
             }
         }
-        card.addView(quietIntervalPill)
+        bodyCol.addView(quietIntervalPill)
 
-        card.addView(makeDivider())
+        bodyCol.addView(makeDivider())
 
-        // 3. КОНСТРУКТОР БЛОКІВ ЕКРАНА
-        card.addView(makeSectionHeader("Блоки на екрані"))
+        // 4. КОНСТРУКТОР БЛОКІВ ЕКРАНА
+        bodyCol.addView(makeSectionHeader("Блоки на екрані (для повного режиму)", scale))
 
         val swWeather = createStyledSwitch(Prefs.isShowWeather(this))
-        card.addView(makeSwitchRow("Погода та Чорне море", "Температура, вітер, море", swWeather))
+        bodyCol.addView(makeSwitchRow("Погода та Чорне море", "Температура, вітер, море", swWeather, scale))
 
         val swNotices = createStyledSwitch(Prefs.isShowNotices(this))
-        card.addView(makeSwitchRow("Міські сповіщення", "Новини про ремонти та аварії", swNotices, 10))
+        bodyCol.addView(makeSwitchRow("Міські сповіщення", "Новини про ремонти та аварії", swNotices, scale, 10))
 
         val swHistory = createStyledSwitch(Prefs.isShowHistory(this))
-        card.addView(makeSwitchRow("Історія змін за день", "Хронологія оновлень графіка", swHistory, 10))
+        bodyCol.addView(makeSwitchRow("Історія змін за день", "Хронологія оновлень графіка", swHistory, scale, 10))
 
         val swFavorites = createStyledSwitch(Prefs.isShowFavorites(this))
-        card.addView(makeSwitchRow("Обране / Порівняти", "Верхня панель інших черг", swFavorites, 10))
+        bodyCol.addView(makeSwitchRow("Обране / Порівняти", "Верхня панель інших черг", swFavorites, scale, 10))
 
-        card.addView(makeDivider())
+        val swLiveVoting = createStyledSwitch(Prefs.isShowLiveVoting(this))
+        bodyCol.addView(makeSwitchRow("Live-голосування", "Блок опитування про наявність світла", swLiveVoting, scale, 10))
 
-        // 4. ВІДЖЕТ
-        card.addView(makeSectionHeader("Віджет на робочий стіл"))
+        // Якщо користувач у компактному режимі змінив тумблери блоків — автоматично вмикаємо повний режим
+        val blockSwitches = listOf(swWeather, swNotices, swHistory, swFavorites, swLiveVoting)
+        blockSwitches.forEach { sw ->
+            sw.setOnCheckedChangeListener { _, _ ->
+                if (selectedCompact) {
+                    selectedCompact = false
+                    refreshModePills()
+                }
+            }
+        }
+
+        bodyCol.addView(makeDivider())
+
+        // 5. ВІДЖЕТ
+        bodyCol.addView(makeSectionHeader("Віджет на робочий стіл", scale))
 
         val swWidgetTimeline = createStyledSwitch(Prefs.isWidgetShowTimeline(this))
-        card.addView(makeSwitchRow("24-годинна шкала", "Кольорова лінія доби у віджеті", swWidgetTimeline))
+        bodyCol.addView(makeSwitchRow("24-годинна шкала", "Кольорова лінія доби у віджеті", swWidgetTimeline, scale))
 
         val swWidgetTrans = createStyledSwitch(Prefs.isWidgetTransparent(this))
-        card.addView(makeSwitchRow("Напівпрозорий фон", "Краще поєднується зі шпалерами", swWidgetTrans, 10))
+        bodyCol.addView(makeSwitchRow("Напівпрозорий фон", "Краще поєднується зі шпалерами", swWidgetTrans, scale, 10))
 
         val btnPinWidget = TextView(this).apply {
             text = "📌  Додати віджет на робочий стіл"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 13.5f
+            textSize = 13.5f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colPillBg, colPillBorder, 14)
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
+            ).apply { topMargin = dp(12) }
         }
-        card.addView(btnPinWidget)
+        bodyCol.addView(btnPinWidget)
 
-        card.addView(makeDivider())
+        bodyCol.addView(makeDivider())
 
         // Статус + Інструменти
         val lastSync = Prefs.getLastSync(this).ifEmpty { "ще не було" }
         val intervals = Prefs.getCachedIntervals(this).ifEmpty { "—" }
-        card.addView(TextView(this).apply {
+        bodyCol.addView(TextView(this).apply {
             text = "✓ Оновлено о $lastSync\nСьогодні: $intervals"
             setTextColor(Color.parseColor("#34D399"))
-            textSize = 12.5f
+            textSize = 12.5f * scale
             background = roundedBg("#0F1F2E", "#1E3A4C", 12)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         })
@@ -973,21 +1298,21 @@ class MainActivity : AppCompatActivity() {
         val btnTools = TextView(this).apply {
             text = "Звук сповіщень, тест та дозволи"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 13.5f
+            textSize = 13.5f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colPillBg, colPillBorder, 14)
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(10) }
         }
-        card.addView(btnTools)
+        bodyCol.addView(btnTools)
 
-        card.addView(makeDivider())
+        bodyCol.addView(makeDivider())
 
-        // 5. ПРО ДОДАТОК (Версія, перевірка оновлень та історія змін)
-        card.addView(makeSectionHeader("Про додаток"))
+        // 6. ПРО ДОДАТОК
+        bodyCol.addView(makeSectionHeader("Про додаток", scale))
 
         val (currentBuild, currentVerName) = AppUpdater.getCurrentVersion(this)
         val knownLatestBuild = Prefs.getLatestKnownBuild(this)
@@ -996,7 +1321,7 @@ class MainActivity : AppCompatActivity() {
 
         val aboutBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#0F172A", "#1E293B", 16)
+            background = roundedBg(colCardBg, colCardBorder, 16)
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
 
@@ -1014,20 +1339,20 @@ class MainActivity : AppCompatActivity() {
         versionCol.addView(TextView(this).apply {
             text = "Світло Одеса"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 15f
+            textSize = 15f * scale
             setTypeface(null, Typeface.BOLD)
         })
         versionCol.addView(TextView(this).apply {
             text = "Версія v$currentVerName (збірка #$currentBuild)"
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 12f
+            textSize = 12f * scale
             setPadding(0, dp(2), 0, 0)
         })
 
         val btnCheckUpdate = TextView(this).apply {
             text = if (hasKnownUpdate) "Оновити до $knownLatestTag" else "Перевірити оновлення"
             setTextColor(Color.parseColor(if (hasKnownUpdate) colTextDark else colTextPrimary))
-            textSize = 12.5f
+            textSize = 12.5f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(
@@ -1035,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
                 if (hasKnownUpdate) colAccent else colPillBorder,
                 11
             )
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
         }
 
         versionHeaderRow.addView(versionCol)
@@ -1045,61 +1370,82 @@ class MainActivity : AppCompatActivity() {
         val btnChangelogHistory = TextView(this).apply {
             text = "📋  Історія версій та змін"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 13f
+            textSize = 13f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colPillBg, colPillBorder, 12)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
         }
         aboutBox.addView(btnChangelogHistory)
 
-        card.addView(aboutBox)
+        bodyCol.addView(aboutBox)
 
-        // Нижні кнопки
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14) }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            addView(bodyCol)
+        }
+        rootOverlay.addView(scroll)
+
+        rootOverlay.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+        })
+
+        // Закріплена нижня панель кнопок
+        val footerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor(colCardBg))
+            setPadding(dp(20), dp(12), dp(20), dp(18))
         }
 
         val btnCancel = TextView(this).apply {
             text = "Закрити"
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 14f
+            textSize = 14f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colPillBg, colPillBorder, 14)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(13), dp(12), dp(13))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(10)
             }
         }
 
         val btnSave = TextView(this).apply {
             text = "Зберегти"
             setTextColor(Color.parseColor(colTextDark))
-            textSize = 14f
+            textSize = 14f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colAccent, colAccent, 14)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(13), dp(12), dp(13))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
         }
 
-        actionsRow.addView(btnCancel)
-        actionsRow.addView(btnSave)
-        card.addView(actionsRow)
+        footerBar.addView(btnCancel)
+        footerBar.addView(btnSave)
+        rootOverlay.addView(footerBar)
 
-        val scroll = ScrollView(this).apply { addView(card) }
-        val dialog = createStyledDialog(scroll)
+        ViewCompat.setOnApplyWindowInsetsListener(rootOverlay) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            headerBar.setPadding(dp(20), bars.top + dp(14), dp(20), dp(14))
+            footerBar.setPadding(dp(20), dp(12), dp(20), bars.bottom + dp(14))
+            insets
+        }
 
         btnPinWidget.setOnClickListener {
-            dialog.dismiss()
-            SvitloWidgetProvider.requestPinWidget(this)
+            closeFullScreenSettings {
+                SvitloWidgetProvider.requestPinWidget(this)
+            }
         }
         btnTools.setOnClickListener { showSystemPermissionsMenu() }
         btnCheckUpdate.setOnClickListener {
@@ -1119,8 +1465,10 @@ class MainActivity : AppCompatActivity() {
         btnChangelogHistory.setOnClickListener {
             AppUpdater.showChangelogHistoryDialog(this)
         }
-        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnCancel.setOnClickListener { closeFullScreenSettings() }
         btnSave.setOnClickListener {
+            Prefs.setCompactMode(this, selectedCompact)
+            Prefs.setFontScalePercent(this, selectedFontPct)
             Prefs.setQueue(this, selectedQueue)
             Prefs.setRemindMinutes(this, selectedRemind)
             Prefs.setSyncIntervalMinutes(this, selectedSync)
@@ -1139,10 +1487,12 @@ class MainActivity : AppCompatActivity() {
             Prefs.setShowNotices(this, swNotices.isChecked)
             Prefs.setShowHistory(this, swHistory.isChecked)
             Prefs.setShowFavorites(this, swFavorites.isChecked)
+            Prefs.setShowLiveVoting(this, swLiveVoting.isChecked)
 
             Prefs.setWidgetShowTimeline(this, swWidgetTimeline.isChecked)
             Prefs.setWidgetTransparent(this, swWidgetTrans.isChecked)
 
+            refreshModeTogglePill()
             if (webView.url?.startsWith(OFFLINE_BASE_URL) == true) {
                 showOfflineFallbackPage("Немає підключення до інтернету")
             } else {
@@ -1153,13 +1503,26 @@ class MainActivity : AppCompatActivity() {
             SvitloWidgetProvider.updateAllWidgets(this)
 
             Toast.makeText(this, "Збережено • Черга $selectedQueue", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+            closeFullScreenSettings()
         }
 
-        showStyledDialog(dialog)
+        // Плавна анімація появи без дьоргання
+        rootOverlay.alpha = 0f
+        rootOverlay.translationY = dp(32).toFloat()
+        settingsOverlay = rootOverlay
+        contentRoot.addView(rootOverlay)
+        ViewCompat.requestApplyInsets(rootOverlay)
+
+        rootOverlay.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(250L)
+            .setInterpolator(DecelerateInterpolator(1.8f))
+            .start()
     }
 
     private fun showQuietHoursDialog(curStart: Int, curEnd: Int, onSaved: (Int, Int) -> Unit) {
+        val scale = Prefs.getFontScalePercent(this) / 100f
         var s = curStart
         var e = curEnd
 
@@ -1171,7 +1534,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "Тихі години"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 18f
+            textSize = 18f * scale
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(14))
         })
@@ -1186,7 +1549,7 @@ class MainActivity : AppCompatActivity() {
             val valView = TextView(this).apply {
                 text = String.format("%02d:00", v)
                 setTextColor(Color.parseColor(colTextPrimary))
-                textSize = 16f
+                textSize = 16f * scale
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 setPadding(dp(14), 0, dp(14), 0)
@@ -1194,7 +1557,7 @@ class MainActivity : AppCompatActivity() {
             fun stepBtn(txt: String, delta: Int) = TextView(this).apply {
                 text = txt
                 setTextColor(Color.parseColor(colTextPrimary))
-                textSize = 18f
+                textSize = 18f * scale
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 background = roundedBg(colPillBg, colPillBorder, 10)
@@ -1208,7 +1571,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = label
                 setTextColor(Color.parseColor(colTextMuted))
-                textSize = 14.5f
+                textSize = 14.5f * scale
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             row.addView(stepBtn("−", -1))
@@ -1224,7 +1587,7 @@ class MainActivity : AppCompatActivity() {
         val okBtn = TextView(this).apply {
             text = "Готово"
             setTextColor(Color.parseColor(colTextDark))
-            textSize = 14f
+            textSize = 14f * scale
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = roundedBg(colAccent, colAccent, 14)
@@ -1242,6 +1605,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQueuePickerDialog(current: String, onPicked: (String) -> Unit) {
+        val scale = Prefs.getFontScalePercent(this) / 100f
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg(colCardBg, colCardBorder, 22)
@@ -1250,7 +1614,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "Оберіть чергу"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 18f
+            textSize = 18f * scale
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(14))
         })
@@ -1269,7 +1633,7 @@ class MainActivity : AppCompatActivity() {
                 val active = q == current
                 val chip = TextView(this).apply {
                     text = q
-                    textSize = 15f
+                    textSize = 15f * scale
                     setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER
                     setTextColor(Color.parseColor(if (active) colTextDark else colTextPrimary))
@@ -1296,6 +1660,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSystemPermissionsMenu() {
+        val scale = Prefs.getFontScalePercent(this) / 100f
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg(colCardBg, colCardBorder, 22)
@@ -1304,7 +1669,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "Звук, тест та дозволи"
             setTextColor(Color.parseColor(colTextPrimary))
-            textSize = 18f
+            textSize = 18f * scale
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(14))
         })
@@ -1315,7 +1680,7 @@ class MainActivity : AppCompatActivity() {
             card.addView(TextView(this).apply {
                 text = label
                 setTextColor(Color.parseColor(colTextPrimary))
-                textSize = 14f
+                textSize = 14f * scale
                 setTypeface(null, Typeface.BOLD)
                 background = roundedBg(colPillBg, colPillBorder, 14)
                 setPadding(dp(16), dp(13), dp(16), dp(13))
@@ -1366,7 +1731,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             text = "Закрити"
             setTextColor(Color.parseColor(colTextMuted))
-            textSize = 14f
+            textSize = 14f * scale
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
             setOnClickListener { dialog.dismiss() }

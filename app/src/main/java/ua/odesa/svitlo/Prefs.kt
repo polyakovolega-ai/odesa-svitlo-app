@@ -26,6 +26,14 @@ object Prefs {
     fun getSyncIntervalMinutes(ctx: Context): Int = sp(ctx).getInt("sync_interval_min", 15)
     fun setSyncIntervalMinutes(ctx: Context, min: Int) = sp(ctx).edit().putInt("sync_interval_min", min).apply()
 
+    // Режим відображення та масштаб шрифту
+    fun isCompactMode(ctx: Context): Boolean = sp(ctx).getBoolean("ui_compact_mode", false)
+    fun setCompactMode(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("ui_compact_mode", v).apply()
+
+    fun getFontScalePercent(ctx: Context): Int = sp(ctx).getInt("ui_font_scale_pct", 100)
+    fun setFontScalePercent(ctx: Context, pct: Int) =
+        sp(ctx).edit().putInt("ui_font_scale_pct", pct.coerceIn(90, 150)).apply()
+
     // Сповіщення
     fun isAlarmsEnabled(ctx: Context): Boolean = isNotifyBeforeOff(ctx) || isNotifyBeforeOn(ctx)
     fun setAlarmsEnabled(ctx: Context, enabled: Boolean) {
@@ -84,6 +92,9 @@ object Prefs {
 
     fun isShowFavorites(ctx: Context): Boolean = sp(ctx).getBoolean("ui_show_favorites", true)
     fun setShowFavorites(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("ui_show_favorites", v).apply()
+
+    fun isShowLiveVoting(ctx: Context): Boolean = sp(ctx).getBoolean("ui_show_live_voting", true)
+    fun setShowLiveVoting(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("ui_show_live_voting", v).apply()
 
     // Налаштування віджета
     fun isWidgetShowTimeline(ctx: Context): Boolean = sp(ctx).getBoolean("widget_show_timeline", true)
