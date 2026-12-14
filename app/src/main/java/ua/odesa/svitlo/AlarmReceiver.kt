@@ -17,7 +17,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 SvitloWidgetProvider.updateAllWidgets(context)
             }
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_TIME_SET,
+            Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> {
                 SyncWorker.schedulePeriodic(context)
                 SyncWorker.enqueueNow(context)
