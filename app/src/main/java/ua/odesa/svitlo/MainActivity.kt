@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
 
         SyncWorker.schedulePeriodic(this)
         SyncWorker.enqueueNow(this)
+        AppUpdater.checkForUpdates(this, silent = true)
     }
 
     private fun applyWebUiConstructor() {
@@ -114,24 +115,61 @@ class MainActivity : AppCompatActivity() {
 
         val js = """
             (function() {
-              function setCardVisibleByMarker(marker, visible) {
-                var all = document.querySelectorAll('*');
-                var leaf = null;
-                for (var i = 0; i < all.length; i++) {
-                  var el = all[i];
-                  if (el.children.length === 0 && el.textContent && el.textContent.indexOf(marker) !== -1) {
-                    leaf = el;
-                    break;
+              var style = document.getElementById('app-hide-css');
+              if (!style) {
+                style = document.createElement('style');
+                style.id = 'app-hide-css';
+                style.textContent = '.app-hide-block { display: none !important; }';
+                (document.head || document.documentElement).appendChild(style);
+              }
+
+              var allMarkers = [
+                'ДТЕК Одеса',
+                'Графік на добу',
+                'Інтервали за графіком',
+                'Чорне море',
+                'Міські сповіщення',
+                'Історія змін за день',
+                'Перевірити як прийде',
+                'В обране'
+              ];
+
+              function hasOtherMarker(el, ownMarker) {
+                var txt = el.textContent || '';
+                for (var i = 0; i < allMarkers.length; i++) {
+                  if (allMarkers[i] !== ownMarker && txt.indexOf(allMarkers[i]) !== -1) {
+                    return true;
                   }
                 }
-                if (!leaf) return;
-                var cur = leaf;
-                while (cur && cur.parentElement && cur.parentElement.tagName !== 'BODY') {
-                  var pTxt = cur.parentElement.textContent || '';
-                  if (pTxt.indexOf('ДТЕК Одеса') !== -1 && pTxt.indexOf('Інтервали за графіком') !== -1) {
-                    var cTxt = cur.textContent || '';
-                    if (cTxt.indexOf('ДТЕК Одеса') === -1 && cTxt.indexOf('Інтервали за графіком') === -1) {
-                      cur.style.display = visible ? '' : 'none';
+                return false;
+              }
+
+              function findDeepest(marker) {
+                var all = document.querySelectorAll('div, section, article, button, p, span, h1, h2, h3, h4, label, a');
+                var best = null;
+                for (var i = 0; i < all.length; i++) {
+                  var el = all[i];
+                  var txt = el.textContent || '';
+                  if (txt.indexOf(marker) !== -1) {
+                    if (!best || txt.length <= (best.textContent || '').length) {
+                      best = el;
+                    }
+                  }
+                }
+                return best;
+              }
+
+              function setCardVisible(marker, visible) {
+                var cur = findDeepest(marker);
+                if (!cur) return;
+                while (cur && cur.parentElement && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
+                  if (hasOtherMarker(cur.parentElement, marker)) {
+                    if (!hasOtherMarker(cur, marker)) {
+                      if (visible) {
+                        cur.classList.remove('app-hide-block');
+                      } else {
+                        cur.classList.add('app-hide-block');
+                      }
                     }
                     return;
                   }
@@ -140,16 +178,17 @@ class MainActivity : AppCompatActivity() {
               }
 
               function applyAll() {
-                setCardVisibleByMarker('Перевірити як прийде', false);
-                setCardVisibleByMarker('Чорне море', $showWeather);
-                setCardVisibleByMarker('Міські сповіщення', $showNotices);
-                setCardVisibleByMarker('Історія змін за день', $showHistory);
-                setCardVisibleByMarker('В обране', $showFavorites);
+                setCardVisible('Перевірити як прийде', false);
+                setCardVisible('Чорне море', $showWeather);
+                setCardVisible('Міські сповіщення', $showNotices);
+                setCardVisible('Історія змін за день', $showHistory);
+                setCardVisible('В обране', $showFavorites);
               }
 
               applyAll();
-              setTimeout(applyAll, 600);
-              setTimeout(applyAll, 1600);
+              setTimeout(applyAll, 400);
+              setTimeout(applyAll, 1200);
+              setTimeout(applyAll, 2500);
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -331,7 +370,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
         }
 
-        // Заголовок
         card.addView(TextView(this).apply {
             text = "Центр керування"
             setTextColor(Color.parseColor(colTextPrimary))
@@ -789,6 +827,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, "Оптимізація батареї вже вимкнена ✓", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        addActionButton("🔄  Перевірити оновлення додатку") {
+            AppUpdater.checkForUpdates(this, silent = false)
         }
 
         card.addView(TextView(this).apply {
