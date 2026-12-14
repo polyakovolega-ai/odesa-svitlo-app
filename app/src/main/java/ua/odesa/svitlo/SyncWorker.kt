@@ -24,7 +24,7 @@ class SyncWorker(
         val queue = Prefs.getQueue(ctx)
 
         return try {
-            val schedule = ScheduleParser.fetchAndParse(queue)
+            val schedule = ScheduleParser.fetchAndParse(ctx, queue)
             if (schedule == null) {
                 Prefs.setLastError(ctx, "Не вдалося розібрати schedule.json")
                 SvitloWidgetProvider.updateAllWidgets(ctx)
