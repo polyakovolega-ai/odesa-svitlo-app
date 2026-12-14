@@ -120,7 +120,8 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
             useWideViewPort = true
-            loadWithOverviewMode = true
+            loadWithOverviewMode = false
+            textZoom = Prefs.getFontScalePercent(this@MainActivity)
         }
 
         webView.addJavascriptInterface(WebAppBridge(), "AndroidBridge")
@@ -423,7 +424,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OdesaSvitloApp/1.6")
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.7")
             }
             val code = conn.responseCode
             if (code == 200) {
@@ -693,6 +694,10 @@ class MainActivity : AppCompatActivity() {
         val showLiveVoting = !compact && Prefs.isShowLiveVoting(this)
         val fontScalePct = Prefs.getFontScalePercent(this)
 
+        // Використовуємо штатне масштабування WebView, щоб великі цифри таймера,
+        // заголовки, картки та відступи масштабувалися пропорційно 1-в-1 із сайтом
+        webView.settings.textZoom = fontScalePct
+
         val isCacheFallback = scheduleServedFromCache
         val safeLastSync = Prefs.getLastSync(this).ifEmpty { "раніше" }.replace("'", "\\'")
         val safeQueue = Prefs.getQueue(this).replace("'", "\\'")
@@ -902,69 +907,6 @@ class MainActivity : AppCompatActivity() {
                 }
               }
 
-              function applyAdaptiveFontScale(pct) {
-                var scaleStyle = document.getElementById('app-font-scale-css');
-                if (!scaleStyle) {
-                  scaleStyle = document.createElement('style');
-                  scaleStyle.id = 'app-font-scale-css';
-                  (document.head || document.documentElement).appendChild(scaleStyle);
-                }
-
-                var nodes = document.querySelectorAll('div, span, p, a, button, label, h1, h2, h3, h4, small, strong, b');
-                if (pct === 100) {
-                  scaleStyle.textContent = '';
-                  for (var i = 0; i < nodes.length; i++) {
-                    var el = nodes[i];
-                    if (el.dataset && el.dataset.appOrigFs) {
-                      el.style.fontSize = el.dataset.appOrigInlineFs || '';
-                      delete el.dataset.appOrigFs;
-                    }
-                  }
-                  return;
-                }
-
-                var mult = pct / 100.0;
-                var heroMult = 1.0 + (mult - 1.0) * 0.45;
-                scaleStyle.textContent =
-                  'body, body * { box-sizing: border-box !important; }' +
-                  'div, section, article, header, footer, button, a, label, span, p { max-width: 100% !important; }';
-
-                for (var j = 0; j < nodes.length; j++) {
-                  var node = nodes[j];
-                  if (node.closest && node.closest('#app-offline-modal')) continue;
-
-                  var hasDirectText = false;
-                  for (var c = 0; c < node.childNodes.length; c++) {
-                    if (node.childNodes[c].nodeType === 3 && node.childNodes[c].nodeValue.trim().length > 0) {
-                      hasDirectText = true;
-                      break;
-                    }
-                  }
-                  if (!hasDirectText) continue;
-
-                  if (!node.dataset.appOrigFs) {
-                    var cs = window.getComputedStyle(node);
-                    var parsed = parseFloat(cs.fontSize);
-                    if (!parsed || isNaN(parsed)) continue;
-                    node.dataset.appOrigFs = String(parsed);
-                    node.dataset.appOrigInlineFs = node.style.fontSize || '';
-                  }
-
-                  var orig = parseFloat(node.dataset.appOrigFs);
-                  var factor = (orig >= 32) ? heroMult : mult;
-                  node.style.setProperty('font-size', (orig * factor).toFixed(1) + 'px', 'important');
-
-                  var parent = node.parentElement;
-                  if (parent && parent.children.length <= 6) {
-                    var pcs = window.getComputedStyle(parent);
-                    if (pcs.display === 'flex') {
-                      parent.style.flexWrap = 'wrap';
-                      parent.style.rowGap = '6px';
-                    }
-                  }
-                }
-              }
-
               function applyAll() {
                 updateOfflineHeader();
                 setCardVisible('Перевірити як прийде', false);
@@ -973,7 +915,6 @@ class MainActivity : AppCompatActivity() {
                 setCardVisible('Історія змін за день', $showHistory);
                 setCardVisible('В обране', $showFavorites);
                 setLiveVotingVisible($showLiveVoting);
-                applyAdaptiveFontScale($fontScalePct);
               }
 
               applyAll();
@@ -1296,12 +1237,12 @@ class MainActivity : AppCompatActivity() {
         bodyCol.addView(modeRow)
 
         bodyCol.addView(TextView(this).apply {
-            text = "Розмір шрифту в додатку:"
+            text = "Масштаб тексту в додатку:"
             setTextColor(Color.parseColor(colTextMuted))
             textSize = 12.5f * scale
             setPadding(0, dp(12), 0, dp(6))
         })
-        bodyCol.addView(makePillSelector(intArrayOf(100, 115, 130), "%", selectedFontPct, scale) {
+        bodyCol.addView(makePillSelector(intArrayOf(100, 110, 120, 130), "%", selectedFontPct, scale) {
             selectedFontPct = it
         })
 
@@ -1667,6 +1608,7 @@ class MainActivity : AppCompatActivity() {
             Prefs.setWidgetShowTimeline(this, swWidgetTimeline.isChecked)
             Prefs.setWidgetTransparent(this, swWidgetTrans.isChecked)
 
+            webView.settings.textZoom = selectedFontPct
             if (webView.url?.startsWith(OFFLINE_BASE_URL) == true) {
                 showOfflineFallbackPage("Немає підключення до інтернету")
             } else {
