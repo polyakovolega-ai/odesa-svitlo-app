@@ -3,29 +3,37 @@ package ua.odesa.svitlo
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.ArrayAdapter
-import android.widget.CheckBox
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.Spinner
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -34,6 +42,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
+
+    private val colCardBg = "#12192B"
+    private val colCardBorder = "#243047"
+    private val colPillBg = "#1B2438"
+    private val colPillBorder = "#2E3B56"
+    private val colAccent = "#F59E0B"
+    private val colTextPrimary = "#F8FAFC"
+    private val colTextMuted = "#94A3B8"
+    private val colTextDark = "#0B1020"
+    private val colTrackOff = "#334155"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,113 +127,430 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun roundedBg(fillHex: String, strokeHex: String? = null, radiusDp: Int = 14): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(Color.parseColor(fillHex))
+            if (strokeHex != null) {
+                setStroke(dp(1), Color.parseColor(strokeHex))
+            }
+        }
+    }
+
+    private fun createStyledDialog(content: View): Dialog {
+        return Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(content)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+    }
+
+    private fun showStyledDialog(dialog: Dialog) {
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun createStyledSwitch(checked: Boolean): SwitchCompat {
+        return SwitchCompat(this).apply {
+            isChecked = checked
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.parseColor(colAccent), Color.parseColor(colTrackOff))
+            )
+        }
+    }
+
+    private fun makeDivider(): View {
+        return View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
+            ).apply {
+                topMargin = dp(14)
+                bottomMargin = dp(14)
+            }
+        }
+    }
+
     private fun showNativeSettingsDialog() {
-        val layout = LinearLayout(this).apply {
+        var selectedQueue = Prefs.getQueue(this)
+        var selectedRemind = Prefs.getRemindMinutes(this)
+
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 16)
+            background = roundedBg(colCardBg, colCardBorder, 22)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
         }
 
-        val lblQueue = TextView(this).apply { text = "Черга для віджета та будильників:" }
-        val spQueue = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Prefs.ALL_QUEUES)
-            val idx = Prefs.ALL_QUEUES.indexOf(Prefs.getQueue(this@MainActivity)).coerceAtLeast(0)
-            setSelection(idx)
+        // Header
+        val title = TextView(this).apply {
+            text = "Налаштування додатку"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
         }
+        val subtitle = TextView(this).apply {
+            text = "Віджет та локальні будильники"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 13f
+            setPadding(0, dp(3), 0, dp(16))
+        }
+        card.addView(title)
+        card.addView(subtitle)
 
-        val remindOptions = arrayOf("15 хв", "30 хв", "45 хв", "60 хв")
+        // Queue selector row
+        val queueRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val queueLabel = TextView(this).apply {
+            text = "Ваша черга:"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 15f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val queuePill = TextView(this).apply {
+            text = "Черга $selectedQueue  ⌄"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            background = roundedBg(colPillBg, colPillBorder, 12)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+        }
+        queuePill.setOnClickListener {
+            showQueuePickerDialog(selectedQueue) { picked ->
+                selectedQueue = picked
+                queuePill.text = "Черга $selectedQueue  ⌄"
+            }
+        }
+        queueRow.addView(queueLabel)
+        queueRow.addView(queuePill)
+        card.addView(queueRow)
+
+        // Remind minutes pills
+        val remindLabel = TextView(this).apply {
+            text = "За скільки хвилин попереджати:"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 13f
+            setPadding(0, dp(16), 0, dp(8))
+        }
+        card.addView(remindLabel)
+
         val remindValues = intArrayOf(15, 30, 45, 60)
-        val lblMin = TextView(this).apply {
-            text = "Попереджати за:"
-            setPadding(0, 24, 0, 0)
+        val remindRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
         }
-        val spMin = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, remindOptions)
-            val idx = remindValues.indexOf(Prefs.getRemindMinutes(this@MainActivity)).coerceAtLeast(1)
-            setSelection(idx)
+        val remindPills = mutableListOf<TextView>()
+
+        fun refreshRemindPills() {
+            remindPills.forEachIndexed { i, tv ->
+                val active = remindValues[i] == selectedRemind
+                tv.background = roundedBg(
+                    if (active) colAccent else colPillBg,
+                    if (active) colAccent else colPillBorder,
+                    12
+                )
+                tv.setTextColor(Color.parseColor(if (active) colTextDark else colTextPrimary))
+            }
         }
 
-        val cbAlarms = CheckBox(this).apply {
-            text = "Точні локальні будильники (AlarmManager)"
-            isChecked = Prefs.isAlarmsEnabled(this@MainActivity)
+        remindValues.forEachIndexed { i, minVal ->
+            val pill = TextView(this).apply {
+                text = "$minVal хв"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, dp(10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) marginStart = dp(8)
+                }
+                setOnClickListener {
+                    selectedRemind = minVal
+                    refreshRemindPills()
+                }
+            }
+            remindPills.add(pill)
+            remindRow.addView(pill)
         }
-        val cbChanges = CheckBox(this).apply {
-            text = "Сповіщати при зміні графіка"
-            isChecked = Prefs.isChangeAlertsEnabled(this@MainActivity)
+        refreshRemindPills()
+        card.addView(remindRow)
+        card.addView(makeDivider())
+
+        // Switch 1: Alarms
+        val swAlarms = createStyledSwitch(Prefs.isAlarmsEnabled(this))
+        card.addView(makeSwitchRow("Точні будильники", "Спрацьовують навіть у режимі сну", swAlarms))
+
+        // Switch 2: Change alerts
+        val swChanges = createStyledSwitch(Prefs.isChangeAlertsEnabled(this))
+        card.addView(
+            makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин", swChanges).apply {
+                setPadding(0, dp(12), 0, 0)
+            }
+        )
+
+        // Status box
+        val lastSync = Prefs.getLastSync(this).ifEmpty { "ще не було" }
+        val intervals = Prefs.getCachedIntervals(this).ifEmpty { "—" }
+        val statusBox = TextView(this).apply {
+            text = "✓ Оновлено о $lastSync\nСьогодні: $intervals"
+            setTextColor(Color.parseColor("#34D399"))
+            textSize = 12.5f
+            background = roundedBg("#0F1F2E", "#1E3A4C", 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(14)
+            }
+        }
+        card.addView(statusBox)
+
+        // Test & Permissions button
+        val btnTools = TextView(this).apply {
+            text = "Перевірка сповіщень та дозволи"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colPillBg, colPillBorder, 14)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(12)
+            }
+        }
+        card.addView(btnTools)
+
+        // Bottom actions row
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(12)
+            }
         }
 
-        val statusInfo = TextView(this).apply {
-            setPadding(0, 20, 0, 0)
-            val lastSync = Prefs.getLastSync(this@MainActivity).ifEmpty { "ще не було" }
-            val intervals = Prefs.getCachedIntervals(this@MainActivity).ifEmpty { "—" }
-            text = "Останнє оновлення: $lastSync\nСьогодні: $intervals"
+        val btnCancel = TextView(this).apply {
+            text = "Закрити"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colPillBg, colPillBorder, 14)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+
+        val btnSave = TextView(this).apply {
+            text = "Зберегти"
+            setTextColor(Color.parseColor(colTextDark))
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colAccent, colAccent, 14)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
+        }
+
+        actionsRow.addView(btnCancel)
+        actionsRow.addView(btnSave)
+        card.addView(actionsRow)
+
+        val scroll = ScrollView(this).apply { addView(card) }
+        val dialog = createStyledDialog(scroll)
+
+        btnTools.setOnClickListener { showSystemPermissionsMenu() }
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnSave.setOnClickListener {
+            Prefs.setQueue(this, selectedQueue)
+            Prefs.setRemindMinutes(this, selectedRemind)
+            Prefs.setAlarmsEnabled(this, swAlarms.isChecked)
+            Prefs.setChangeAlertsEnabled(this, swChanges.isChecked)
+            SyncWorker.enqueueNow(this)
+            Toast.makeText(this, "Збережено • Черга $selectedQueue", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+
+        showStyledDialog(dialog)
+    }
+
+    private fun makeSwitchRow(titleText: String, subText: String, sw: SwitchCompat): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            }
+        }
+        val t = TextView(this).apply {
+            text = titleText
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+        }
+        val s = TextView(this).apply {
+            text = subText
+            setTextColor(Color.parseColor(colTextMuted))
             textSize = 12f
         }
+        col.addView(t)
+        col.addView(s)
+        row.addView(col)
+        row.addView(sw)
+        return row
+    }
 
-        layout.addView(lblQueue)
-        layout.addView(spQueue)
-        layout.addView(lblMin)
-        layout.addView(spMin)
-        layout.addView(cbAlarms)
-        layout.addView(cbChanges)
-        layout.addView(statusInfo)
+    private fun showQueuePickerDialog(current: String, onPicked: (String) -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(colCardBg, colCardBorder, 22)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+        val title = TextView(this).apply {
+            text = "Оберіть чергу"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(14))
+        }
+        card.addView(title)
 
-        AlertDialog.Builder(this)
-            .setTitle("Налаштування додатку")
-            .setView(layout)
-            .setPositiveButton("Зберегти") { _, _ ->
-                Prefs.setQueue(this, Prefs.ALL_QUEUES[spQueue.selectedItemPosition])
-                Prefs.setRemindMinutes(this, remindValues[spMin.selectedItemPosition])
-                Prefs.setAlarmsEnabled(this, cbAlarms.isChecked)
-                Prefs.setChangeAlertsEnabled(this, cbChanges.isChecked)
-                SyncWorker.enqueueNow(this)
-                Toast.makeText(this, "Збережено. Оновлюємо графік...", Toast.LENGTH_SHORT).show()
+        val dialog = createStyledDialog(card)
+
+        // 4 rows x 3 columns grid
+        for (r in 0 until 4) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (r > 0) topMargin = dp(8)
+                }
             }
-            .setNeutralButton("Тест / Дозволи") { _, _ ->
-                showSystemPermissionsMenu()
+            for (c in 0 until 3) {
+                val q = Prefs.ALL_QUEUES[r * 3 + c]
+                val active = q == current
+                val chip = TextView(this).apply {
+                    text = q
+                    textSize = 15f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor(if (active) colTextDark else colTextPrimary))
+                    background = roundedBg(
+                        if (active) colAccent else colPillBg,
+                        if (active) colAccent else colPillBorder,
+                        12
+                    )
+                    setPadding(0, dp(12), 0, dp(12))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (c > 0) marginStart = dp(8)
+                    }
+                    setOnClickListener {
+                        onPicked(q)
+                        dialog.dismiss()
+                    }
+                }
+                row.addView(chip)
             }
-            .setNegativeButton("Скасувати", null)
-            .show()
+            card.addView(row)
+        }
+
+        showStyledDialog(dialog)
     }
 
     private fun showSystemPermissionsMenu() {
-        val items = arrayOf(
-            "🔔 Надіслати тестове сповіщення",
-            "⏰ Дозволити точні будильники",
-            "🔋 Вимкнути оптимізацію батареї"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Перевірка та дозволи")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> NotificationHelper.show(
-                        this, 9999,
-                        "⚡ ДТЕК Одеса • Черга ${Prefs.getQueue(this)}",
-                        "Тестове локальне сповіщення (за ${Prefs.getRemindMinutes(this)} хв)."
-                    )
-                    1 -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                            if (!am.canScheduleExactAlarms()) {
-                                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
-                            } else {
-                                Toast.makeText(this, "Точні будильники вже дозволені ✓", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            Toast.makeText(this, "На цій версії Android дозвіл не потрібен ✓", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    2 -> {
-                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                            startActivity(intent)
-                        } else {
-                            Toast.makeText(this, "Оптимізація батареї вже вимкнена ✓", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(colCardBg, colCardBorder, 22)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+        val title = TextView(this).apply {
+            text = "Перевірка та дозволи"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(14))
+        }
+        card.addView(title)
+
+        val dialog = createStyledDialog(card)
+
+        fun addActionButton(label: String, onClick: () -> Unit) {
+            val btn = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor(colTextPrimary))
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                background = roundedBg(colPillBg, colPillBorder, 14)
+                setPadding(dp(16), dp(13), dp(16), dp(13))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(10)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
                 }
             }
-            .show()
+            card.addView(btn)
+        }
+
+        addActionButton("🔔  Надіслати тестове сповіщення") {
+            NotificationHelper.show(
+                this, 9999,
+                "⚡ ДТЕК Одеса • Черга ${Prefs.getQueue(this)}",
+                "Тестове локальне сповіщення (за ${Prefs.getRemindMinutes(this)} хв)."
+            )
+        }
+
+        addActionButton("⏰  Дозволити точні будильники") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                if (!am.canScheduleExactAlarms()) {
+                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+                } else {
+                    Toast.makeText(this, "Точні будильники вже дозволені ✓", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(this, "На цій версії Android дозвіл не потрібен ✓", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        addActionButton("🔋  Вимкнути оптимізацію батареї") {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } else {
+                Toast.makeText(this, "Оптимізація батареї вже вимкнена ✓", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val closeBtn = TextView(this).apply {
+            text = "Закрити"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+            setOnClickListener { dialog.dismiss() }
+        }
+        card.addView(closeBtn)
+
+        showStyledDialog(dialog)
     }
 
     inner class WebAppBridge {
