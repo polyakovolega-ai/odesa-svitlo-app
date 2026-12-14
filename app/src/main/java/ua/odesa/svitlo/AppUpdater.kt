@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
@@ -29,36 +30,64 @@ object AppUpdater {
 
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/polyakovolega-ai/odesa-svitlo-app/releases/latest"
+    private const val RELEASES_LIST_API =
+        "https://api.github.com/repos/polyakovolega-ai/odesa-svitlo-app/releases?per_page=1"
+
+    private fun fetchUrl(urlStr: String): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 10000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "OdesaSvitloApp")
+        }
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            } else ""
+            code to body
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     fun checkForUpdates(activity: Activity, silent: Boolean = true) {
         Thread {
             try {
-                val url = URL(LATEST_RELEASE_API)
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    requestMethod = "GET"
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "OdesaSvitloApp")
+                var (code, body) = fetchUrl(LATEST_RELEASE_API)
+                val releaseJson: JSONObject? = when {
+                    code == 200 -> JSONObject(body)
+                    code == 404 -> {
+                        val (listCode, listBody) = fetchUrl(RELEASES_LIST_API)
+                        code = listCode
+                        if (listCode == 200) {
+                            val arr = JSONArray(listBody)
+                            if (arr.length() > 0) arr.getJSONObject(0) else null
+                        } else null
+                    }
+                    else -> null
                 }
 
-                if (conn.responseCode != 200) {
+                if (releaseJson == null) {
                     if (!silent) {
+                        val msg = if (code == 404) {
+                            "Реліз не знайдено (404). Перевірте публічність репозиторію."
+                        } else {
+                            "Не вдалося перевірити оновлення (код $code)"
+                        }
                         activity.runOnUiThread {
-                            Toast.makeText(activity, "Не вдалося перевірити оновлення", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                         }
                     }
                     return@Thread
                 }
 
-                val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
-                conn.disconnect()
-
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "")
+                val tagName = releaseJson.optString("tag_name", "")
                 val remoteBuild = tagName.substringAfterLast('.').toLongOrNull() ?: 0L
 
-                val assets = json.optJSONArray("assets")
+                val assets = releaseJson.optJSONArray("assets")
                 var apkUrl = ""
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
