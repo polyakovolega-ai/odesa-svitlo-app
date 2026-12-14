@@ -1,0 +1,36 @@
+name: Generate Signing Key
+
+on:
+  workflow_dispatch:
+    inputs:
+      password:
+        description: 'Пароль для ключа (минимум 6 символов, латиница и цифры)'
+        required: true
+
+jobs:
+  keygen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate keystore
+        run: |
+          keytool -genkeypair -v -keystore release.jks -alias svitlo \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "${{ github.event.inputs.password }}" \
+            -keypass "${{ github.event.inputs.password }}" \
+            -dname "CN=OdesaSvitlo, O=Personal, C=UA"
+          base64 -w 0 release.jks > keystore.b64
+
+      - name: Upload key archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-key-secret
+          path: |
+            release.jks
+            keystore.b64
+          retention-days: 1
