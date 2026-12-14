@@ -28,12 +28,21 @@ data class TransitionEvent(
 
 data class DaySchedule(
     val queue: String,
-    val slots48: BooleanArray, // true = світло є, false = відключення
+    val slots48: BooleanArray,
     val offIntervals: List<TimeInterval>,
-    val tomorrowSlots48: BooleanArray? = null
+    val tomorrowSlots48: BooleanArray? = null,
+    val emergencyActive: Boolean = false,
+    val emergencyText: String = ""
 ) {
     val signature: String
         get() = offIntervals.joinToString(", ") { it.format() }.ifEmpty { "без відключень" }
+
+    val tomorrowSignature: String?
+        get() = tomorrowSlots48?.let { s ->
+            ScheduleParser.slotsToOffIntervals(s)
+                .joinToString(", ") { it.format() }
+                .ifEmpty { "без відключень" }
+        }
 
     val slotsString: String
         get() = slots48.joinToString("") { if (it) "1" else "0" }
@@ -78,7 +87,7 @@ object ScheduleParser {
             connectTimeout = 10000
             readTimeout = 10000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "OdesaSvitloApp/1.0")
+            setRequestProperty("User-Agent", "OdesaSvitloApp/1.1")
         }
         return try {
             if (conn.responseCode != 200) return null
@@ -92,15 +101,12 @@ object ScheduleParser {
     fun parseJson(jsonText: String, queue: String): DaySchedule? {
         val root = JSONObject(jsonText)
 
-        // 1. Основний формат: queues_30m (масив індексів 0..47, коли світла НЕМАЄ)
         val slots = parseIndexArray(root.optJSONObject("queues_30m")?.optJSONArray(queue), isHalfHour = true)
-            // 2. Резервний формат: queues (масив годин 0..23, коли світла НЕМАЄ)
             ?: parseIndexArray(root.optJSONObject("queues")?.optJSONArray(queue), isHalfHour = false)
             ?: return null
 
         val intervals = slotsToOffIntervals(slots)
 
-        // 3. Графік на завтра (якщо з'являється після 17:00)
         val tomorrowRoot = root.optJSONObject("tomorrow")
         val tomorrowSlots =
             parseIndexArray(root.optJSONObject("tomorrow_queues_30m")?.optJSONArray(queue), isHalfHour = true)
@@ -108,18 +114,20 @@ object ScheduleParser {
                 ?: parseIndexArray(root.optJSONObject("tomorrow_queues")?.optJSONArray(queue), isHalfHour = false)
                 ?: parseIndexArray(tomorrowRoot?.optJSONObject("queues")?.optJSONArray(queue), isHalfHour = false)
 
-        return DaySchedule(queue, slots, intervals, tomorrowSlots)
+        val emergencyObj = root.optJSONObject("emergency")
+        val emergencyActive = emergencyObj?.optBoolean("active", false) ?: false
+        val emergencyText = emergencyObj?.optString("text", "")?.trim() ?: ""
+
+        return DaySchedule(queue, slots, intervals, tomorrowSlots, emergencyActive, emergencyText)
     }
 
     private fun parseIndexArray(arr: JSONArray?, isHalfHour: Boolean): BooleanArray? {
         if (arr == null) return null
-        val slots = BooleanArray(48) { true } // за замовчуванням світло є
+        val slots = BooleanArray(48) { true }
         for (i in 0 until arr.length()) {
             val idx = arr.optInt(i, -1)
             if (isHalfHour) {
-                if (idx in 0..47) {
-                    slots[idx] = false
-                }
+                if (idx in 0..47) slots[idx] = false
             } else {
                 if (idx in 0..23) {
                     slots[idx * 2] = false
@@ -141,9 +149,7 @@ object ScheduleParser {
                 start = -1
             }
         }
-        if (start != -1) {
-            list.add(TimeInterval(start, 1440))
-        }
+        if (start != -1) list.add(TimeInterval(start, 1440))
         return list
     }
 
