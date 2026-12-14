@@ -3,7 +3,6 @@ package ua.odesa.svitlo
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -15,7 +14,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+class SyncWorker(
+    context: Context,
+    params: WorkerParameters
+) : Worker(context, params) {
 
     override fun doWork(): Result {
         val ctx = applicationContext
@@ -29,29 +31,64 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 return Result.retry()
             }
 
-            val oldSig = Prefs.getLastSignature(ctx)
-            val newSig = schedule.signature
+            val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val nowTime = timeFmt.format(Date())
+            val todayKey = dateFmt.format(Date())
 
-            if (oldSig.isNotEmpty() && oldSig != newSig && Prefs.isChangeAlertsEnabled(ctx)) {
-                NotificationHelper.show(
-                    ctx,
-                    3001,
-                    "🔄 Оновився графік • Черга $queue",
-                    "Відключення сьогодні: $newSig"
-                )
-            }
+            val prevSig = Prefs.getLastScheduleSig(ctx)
+            val newSig = "$todayKey|$queue|${schedule.signature}"
 
-            Prefs.setLastSignature(ctx, newSig)
+            Prefs.setLastSync(ctx, nowTime)
             Prefs.setCachedSlots(ctx, schedule.slotsString)
-            Prefs.setCachedIntervals(ctx, newSig)
-            Prefs.setLastSync(ctx, SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+            Prefs.setCachedIntervals(ctx, schedule.signature)
             Prefs.setLastError(ctx, "")
 
-            AlarmScheduler.scheduleAll(ctx, schedule)
+            // 1. Зміна графіка протягом дня
+            if (prevSig.startsWith("$todayKey|$queue|") && prevSig != newSig) {
+                if (Prefs.isChangeAlertsEnabled(ctx) && !Prefs.isInQuietHours(ctx)) {
+                    NotificationHelper.show(
+                        ctx, 4001,
+                        "🔄 Графік змінився (черга $queue)",
+                        "Сьогодні: ${schedule.signature}"
+                    )
+                }
+            }
+            Prefs.setLastScheduleSig(ctx, newSig)
+
+            // 2. З'явився графік на завтра
+            val tomorrowSig = schedule.tomorrowSignature
+            if (tomorrowSig != null) {
+                val tomorrowKey = "$todayKey|$queue|$tomorrowSig"
+                if (Prefs.getLastTomorrowKey(ctx) != tomorrowKey) {
+                    Prefs.setLastTomorrowKey(ctx, tomorrowKey)
+                    if (Prefs.isNotifyTomorrowEnabled(ctx) && !Prefs.isInQuietHours(ctx)) {
+                        NotificationHelper.show(
+                            ctx, 4002,
+                            "📅 Графік на завтра (черга $queue)",
+                            "Завтра: $tomorrowSig"
+                        )
+                    }
+                }
+            }
+
+            // 3. Екстрені / аварійні відключення (проходять навіть у тихі години)
+            if (schedule.emergencyActive) {
+                val emText = schedule.emergencyText.ifEmpty { "Введено екстрені відключення світла в Одесі." }
+                val emSig = "$todayKey|$emText"
+                if (Prefs.getLastEmergencySig(ctx) != emSig) {
+                    Prefs.setLastEmergencySig(ctx, emSig)
+                    if (Prefs.isNotifyEmergencyEnabled(ctx)) {
+                        NotificationHelper.show(ctx, 4003, "⚠️ Екстрені відключення", emText)
+                    }
+                }
+            }
+
+            AlarmScheduler.scheduleForSchedule(ctx, schedule)
             SvitloWidgetProvider.updateAllWidgets(ctx)
             Result.success()
         } catch (e: Exception) {
-            Prefs.setLastError(ctx, e.message ?: "Помилка мережі")
+            Prefs.setLastError(ctx, "Помилка мережі")
             SvitloWidgetProvider.updateAllWidgets(ctx)
             Result.retry()
         }
@@ -59,29 +96,25 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
 
     companion object {
         private const val PERIODIC_NAME = "odesa_svitlo_periodic_sync"
-        private const val ONCE_NAME = "odesa_svitlo_once_sync"
 
         fun schedulePeriodic(ctx: Context) {
+            val interval = Prefs.getSyncIntervalMinutes(ctx).toLong().coerceAtLeast(15L)
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            val req = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+            val req = PeriodicWorkRequestBuilder<SyncWorker>(interval, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
                 PERIODIC_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 req
             )
         }
 
         fun enqueueNow(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<SyncWorker>().build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork(
-                ONCE_NAME,
-                ExistingWorkPolicy.REPLACE,
-                req
-            )
+            WorkManager.getInstance(ctx).enqueue(req)
         }
     }
 }
