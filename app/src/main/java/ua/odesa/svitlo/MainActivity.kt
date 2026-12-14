@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -244,6 +245,7 @@ class MainActivity : AppCompatActivity() {
         val contentRoot = findViewById<ViewGroup>(android.R.id.content)
         val scale = Prefs.getFontScalePercent(this) / 100f
         val compact = Prefs.isCompactMode(this)
+        val showCompactBtn = Prefs.isShowCompactInGear(this)
 
         val loc = IntArray(2)
         btnSettings.getLocationInWindow(loc)
@@ -275,7 +277,6 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { closeSpeedDial() }
         }
 
-        // Прозора зона поверх шестірні, щоб повторне натискання на шестірню згортало меню
         val gearCloseTarget = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             layoutParams = FrameLayout.LayoutParams(btnW, btnH).apply {
@@ -334,33 +335,43 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val itemRefresh = makeDialItem("🔄  Оновити", accentBorder = false, bottomGapDp = 10) {
+        val itemRefresh = makeDialItem(
+            "🔄  Оновити",
+            accentBorder = false,
+            bottomGapDp = if (showCompactBtn) 10 else 0
+        ) {
             closeSpeedDial {
                 triggerManualRefresh(showToast = true)
             }
         }
 
-        val compactLabel = if (compact) "⊞  Повний вигляд" else "⚡  Компактний вигляд"
-        val itemCompact = makeDialItem(compactLabel, accentBorder = compact, bottomGapDp = 0) {
-            val nextCompact = !Prefs.isCompactMode(this)
-            Prefs.setCompactMode(this, nextCompact)
-            closeSpeedDial {
-                if (webView.url?.startsWith(OFFLINE_BASE_URL) != true) {
-                    applyWebUiConstructor()
-                }
-                Toast.makeText(
-                    this,
-                    if (nextCompact) "⚡ Компактний вигляд" else "⊞ Повний вигляд",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-
         menuColumn.addView(itemSettings)
         menuColumn.addView(itemRefresh)
-        menuColumn.addView(itemCompact)
-        backdrop.addView(menuColumn)
 
+        val itemsFromBottom = mutableListOf<View>()
+        if (showCompactBtn) {
+            val compactLabel = if (compact) "⊞  Повний вигляд" else "⚡  Компактний вигляд"
+            val itemCompact = makeDialItem(compactLabel, accentBorder = compact, bottomGapDp = 0) {
+                val nextCompact = !Prefs.isCompactMode(this)
+                Prefs.setCompactMode(this, nextCompact)
+                closeSpeedDial {
+                    if (webView.url?.startsWith(OFFLINE_BASE_URL) != true) {
+                        applyWebUiConstructor()
+                    }
+                    Toast.makeText(
+                        this,
+                        if (nextCompact) "⚡ Компактний вигляд" else "⊞ Повний вигляд",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            menuColumn.addView(itemCompact)
+            itemsFromBottom.add(itemCompact)
+        }
+        itemsFromBottom.add(itemRefresh)
+        itemsFromBottom.add(itemSettings)
+
+        backdrop.addView(menuColumn)
         speedDialOverlay = backdrop
         contentRoot.addView(backdrop)
 
@@ -369,7 +380,6 @@ class MainActivity : AppCompatActivity() {
             .setDuration(180L)
             .start()
 
-        val itemsFromBottom = listOf(itemCompact, itemRefresh, itemSettings)
         itemsFromBottom.forEachIndexed { idx, view ->
             view.alpha = 0f
             view.translationY = dp(14).toFloat()
@@ -424,7 +434,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OdesaSvitloApp/1.7")
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.8")
             }
             val code = conn.responseCode
             if (code == 200) {
@@ -693,9 +703,10 @@ class MainActivity : AppCompatActivity() {
         val showFavorites = !compact && Prefs.isShowFavorites(this)
         val showLiveVoting = !compact && Prefs.isShowLiveVoting(this)
         val fontScalePct = Prefs.getFontScalePercent(this)
+        val themeMode = Prefs.getThemeMode(this)
+        val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
-        // Використовуємо штатне масштабування WebView, щоб великі цифри таймера,
-        // заголовки, картки та відступи масштабувалися пропорційно 1-в-1 із сайтом
         webView.settings.textZoom = fontScalePct
 
         val isCacheFallback = scheduleServedFromCache
@@ -760,6 +771,118 @@ class MainActivity : AppCompatActivity() {
                   }
                 }
                 return null;
+              }
+
+              function findHeaderContainer() {
+                var titleEl = findHeaderTitle();
+                if (!titleEl) return null;
+                var cur = titleEl.parentElement;
+                while (cur && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
+                  var txt = cur.textContent || '';
+                  if (txt.indexOf('Черга') !== -1) {
+                    return cur;
+                  }
+                  cur = cur.parentElement;
+                }
+                return titleEl.parentElement;
+              }
+
+              function findHeaderActionButtons() {
+                var header = findHeaderContainer();
+                if (!header) return [];
+                var btns = header.querySelectorAll('button');
+                var result = [];
+                for (var i = 0; i < btns.length; i++) {
+                  var b = btns[i];
+                  var txt = (b.textContent || '').trim();
+                  if (txt.indexOf('Черга') === -1 &&
+                      txt.indexOf('Світло') === -1 &&
+                      txt.indexOf('Офлайн') === -1) {
+                    result.push(b);
+                  }
+                }
+                return result;
+              }
+
+              function hideHeaderExtraButtons() {
+                var btns = findHeaderActionButtons();
+                for (var i = 0; i < btns.length; i++) {
+                  btns[i].classList.add('app-hide-block');
+                }
+              }
+
+              function detectCurrentEffectiveTheme() {
+                var htmlTheme = (document.documentElement.getAttribute('data-theme') || '').toLowerCase();
+                var bodyTheme = (document.body.getAttribute('data-theme') || '').toLowerCase();
+                if (htmlTheme === 'light' || bodyTheme === 'light' || document.body.classList.contains('light-theme') || document.body.classList.contains('light')) {
+                  return 'light';
+                }
+                if (htmlTheme === 'dark' || bodyTheme === 'dark' || document.body.classList.contains('dark-theme') || document.body.classList.contains('dark')) {
+                  return 'dark';
+                }
+                var bg = window.getComputedStyle(document.body).backgroundColor || '';
+                var m = bg.match(/\d+/g);
+                if (m && m.length >= 3) {
+                  var lum = (parseInt(m[0], 10) + parseInt(m[1], 10) + parseInt(m[2], 10)) / 3;
+                  return lum > 140 ? 'light' : 'dark';
+                }
+                return 'dark';
+              }
+
+              function detectStoredThemeMode() {
+                try {
+                  for (var i = 0; i < localStorage.length; i++) {
+                    var k = localStorage.key(i) || '';
+                    if (k.toLowerCase().indexOf('theme') !== -1) {
+                      var v = (localStorage.getItem(k) || '').toLowerCase();
+                      if (v === 'auto' || v === 'light' || v === 'dark') {
+                        return { key: k, val: v };
+                      }
+                    }
+                  }
+                } catch (e) {}
+                return null;
+              }
+
+              function applySiteTheme(mode) {
+                var targetEffective = (mode === 'auto') ? ($isSystemDark ? 'dark' : 'light') : mode;
+                var btns = findHeaderActionButtons();
+                var themeBtn = null;
+                for (var i = 0; i < btns.length; i++) {
+                  var b = btns[i];
+                  var meta = ((b.id || '') + ' ' + (b.className || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')).toLowerCase();
+                  if (meta.indexOf('theme') !== -1 || meta.indexOf('тем') !== -1) {
+                    themeBtn = b;
+                    break;
+                  }
+                }
+                if (!themeBtn && btns.length >= 2) {
+                  themeBtn = btns[btns.length - 1];
+                }
+
+                if (themeBtn) {
+                  for (var step = 0; step < 3; step++) {
+                    var stored = detectStoredThemeMode();
+                    var eff = detectCurrentEffectiveTheme();
+                    if (mode === 'auto') {
+                      if (stored && stored.val === 'auto') break;
+                      if (!stored && eff === targetEffective) break;
+                    } else {
+                      if (stored && stored.val === mode && eff === targetEffective) break;
+                      if (!stored && eff === targetEffective) break;
+                    }
+                    themeBtn.click();
+                  }
+                } else {
+                  document.documentElement.setAttribute('data-theme', targetEffective);
+                  if (targetEffective === 'light') {
+                    document.body.classList.add('light-theme');
+                    document.body.classList.remove('dark-theme');
+                  } else {
+                    document.body.classList.add('dark-theme');
+                    document.body.classList.remove('light-theme');
+                  }
+                }
               }
 
               function findSiteOfflinePill() {
@@ -908,6 +1031,8 @@ class MainActivity : AppCompatActivity() {
               }
 
               function applyAll() {
+                hideHeaderExtraButtons();
+                applySiteTheme('$themeMode');
                 updateOfflineHeader();
                 setCardVisible('Перевірити як прийде', false);
                 setCardVisible('Чорне море', $showWeather);
@@ -1105,6 +1230,52 @@ class MainActivity : AppCompatActivity() {
         return row
     }
 
+    private fun makeStringPillSelector(
+        keys: List<String>,
+        labels: List<String>,
+        initial: String,
+        scale: Float,
+        onSelected: (String) -> Unit
+    ): LinearLayout {
+        var current = initial
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val pills = mutableListOf<TextView>()
+
+        fun refresh() {
+            pills.forEachIndexed { i, tv ->
+                val active = keys[i] == current
+                tv.background = roundedBg(
+                    if (active) colAccent else colPillBg,
+                    if (active) colAccent else colPillBorder,
+                    12
+                )
+                tv.setTextColor(Color.parseColor(if (active) colTextDark else colTextPrimary))
+            }
+        }
+
+        keys.forEachIndexed { i, k ->
+            val pill = TextView(this).apply {
+                text = labels[i]
+                textSize = 13f * scale
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) marginStart = dp(8)
+                }
+                setOnClickListener {
+                    current = k
+                    refresh()
+                    onSelected(k)
+                }
+            }
+            pills.add(pill)
+            row.addView(pill)
+        }
+        refresh()
+        return row
+    }
+
     private fun closeFullScreenSettings(onClosed: (() -> Unit)? = null) {
         val overlay = settingsOverlay ?: run {
             onClosed?.invoke()
@@ -1129,13 +1300,39 @@ class MainActivity : AppCompatActivity() {
         val contentRoot = findViewById<ViewGroup>(android.R.id.content)
         val scale = Prefs.getFontScalePercent(this) / 100f
 
-        var selectedQueue = Prefs.getQueue(this)
-        var selectedRemind = Prefs.getRemindMinutes(this)
-        var selectedSync = Prefs.getSyncIntervalMinutes(this)
-        var selectedCompact = Prefs.isCompactMode(this)
-        var selectedFontPct = Prefs.getFontScalePercent(this)
-        var quietStart = Prefs.getQuietStartHour(this)
-        var quietEnd = Prefs.getQuietEndHour(this)
+        // Початкові значення для відстеження змін
+        val initTheme = Prefs.getThemeMode(this)
+        val initFontPct = Prefs.getFontScalePercent(this)
+        val initShowCompactInGear = Prefs.isShowCompactInGear(this)
+        val initQueue = Prefs.getQueue(this)
+        val initRemind = Prefs.getRemindMinutes(this)
+        val initSync = Prefs.getSyncIntervalMinutes(this)
+
+        val initOff = Prefs.isNotifyBeforeOff(this)
+        val initOn = Prefs.isNotifyBeforeOn(this)
+        val initChanges = Prefs.isChangeAlertsEnabled(this)
+        val initTomorrow = Prefs.isNotifyTomorrowEnabled(this)
+        val initEmergency = Prefs.isNotifyEmergencyEnabled(this)
+        val initQuiet = Prefs.isQuietHoursEnabled(this)
+        val initQuietStart = Prefs.getQuietStartHour(this)
+        val initQuietEnd = Prefs.getQuietEndHour(this)
+
+        val initWeather = Prefs.isShowWeather(this)
+        val initNotices = Prefs.isShowNotices(this)
+        val initHistory = Prefs.isShowHistory(this)
+        val initFavorites = Prefs.isShowFavorites(this)
+        val initLiveVoting = Prefs.isShowLiveVoting(this)
+
+        val initWidgetTimeline = Prefs.isWidgetShowTimeline(this)
+        val initWidgetTrans = Prefs.isWidgetTransparent(this)
+
+        var selectedTheme = initTheme
+        var selectedFontPct = initFontPct
+        var selectedQueue = initQueue
+        var selectedRemind = initRemind
+        var selectedSync = initSync
+        var quietStart = initQuietStart
+        var quietEnd = initQuietEnd
 
         val rootOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1148,24 +1345,45 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Закріплена верхня шапка
+        // Закріплена верхня шапка зі стрілкою повернення «←»
         val headerBar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor(colCardBg))
-            setPadding(dp(20), dp(28), dp(20), dp(14))
+            setPadding(dp(16), dp(28), dp(20), dp(14))
         }
-        headerBar.addView(TextView(this).apply {
+
+        val btnBackArrow = TextView(this).apply {
+            text = "←"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 20f * scale
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colPillBg, colPillBorder, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginEnd = dp(14)
+            }
+            setOnClickListener { closeFullScreenSettings() }
+        }
+        headerBar.addView(btnBackArrow)
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
             text = "Центр керування"
             setTextColor(Color.parseColor(colTextPrimary))
             textSize = 20f * scale
             setTypeface(null, Typeface.BOLD)
         })
-        headerBar.addView(TextView(this).apply {
+        titleCol.addView(TextView(this).apply {
             text = "Графік, сповіщення, вигляд екрана та віджет"
             setTextColor(Color.parseColor(colTextMuted))
             textSize = 12.5f * scale
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         })
+        headerBar.addView(titleCol)
         rootOverlay.addView(headerBar)
 
         rootOverlay.addView(View(this).apply {
@@ -1173,68 +1391,127 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
         })
 
-        // Прокручуваний контент на всю висоту між шапкою та нижньою панеллю
+        // Прокручуваний контент
         val bodyCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(24))
         }
 
-        // 1. ІНТЕРФЕЙС ТА ШРИФТ
-        bodyCol.addView(makeSectionHeader("Інтерфейс та шрифт", scale))
+        // Оголошуємо посилання на перемикачі для перевірки змін
+        lateinit var swGearCompact: SwitchCompat
+        lateinit var swOff: SwitchCompat
+        lateinit var swOn: SwitchCompat
+        lateinit var swChanges: SwitchCompat
+        lateinit var swTomorrow: SwitchCompat
+        lateinit var swEmergency: SwitchCompat
+        lateinit var swQuiet: SwitchCompat
+        lateinit var swWeather: SwitchCompat
+        lateinit var swNotices: SwitchCompat
+        lateinit var swHistory: SwitchCompat
+        lateinit var swFavorites: SwitchCompat
+        lateinit var swLiveVoting: SwitchCompat
+        lateinit var swWidgetTimeline: SwitchCompat
+        lateinit var swWidgetTrans: SwitchCompat
+
+        // Нижня панель збереження (з'являється тільки коли є зміни)
+        val footerWrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            alpha = 0f
+            translationY = dp(24).toFloat()
+        }
+        footerWrapper.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+        })
+        val footerBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor(colCardBg))
+            setPadding(dp(20), dp(12), dp(20), dp(16))
+        }
+        val btnSave = TextView(this).apply {
+            text = "✓  Зберегти зміни"
+            setTextColor(Color.parseColor(colTextDark))
+            textSize = 14.5f * scale
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colAccent, colAccent, 14)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        footerBar.addView(btnSave)
+        footerWrapper.addView(footerBar)
+
+        fun hasUnsavedChanges(): Boolean {
+            return selectedTheme != initTheme ||
+                selectedFontPct != initFontPct ||
+                swGearCompact.isChecked != initShowCompactInGear ||
+                selectedQueue != initQueue ||
+                selectedRemind != initRemind ||
+                selectedSync != initSync ||
+                swOff.isChecked != initOff ||
+                swOn.isChecked != initOn ||
+                swChanges.isChecked != initChanges ||
+                swTomorrow.isChecked != initTomorrow ||
+                swEmergency.isChecked != initEmergency ||
+                swQuiet.isChecked != initQuiet ||
+                quietStart != initQuietStart ||
+                quietEnd != initQuietEnd ||
+                swWeather.isChecked != initWeather ||
+                swNotices.isChecked != initNotices ||
+                swHistory.isChecked != initHistory ||
+                swFavorites.isChecked != initFavorites ||
+                swLiveVoting.isChecked != initLiveVoting ||
+                swWidgetTimeline.isChecked != initWidgetTimeline ||
+                swWidgetTrans.isChecked != initWidgetTrans
+        }
+
+        fun updateSaveBarVisibility() {
+            val dirty = hasUnsavedChanges()
+            if (dirty && footerWrapper.visibility != View.VISIBLE) {
+                footerWrapper.visibility = View.VISIBLE
+                footerWrapper.alpha = 0f
+                footerWrapper.translationY = dp(20).toFloat()
+                footerWrapper.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(200L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            } else if (!dirty && footerWrapper.visibility == View.VISIBLE) {
+                footerWrapper.animate()
+                    .alpha(0f)
+                    .translationY(dp(20).toFloat())
+                    .setDuration(160L)
+                    .withEndAction {
+                        if (!hasUnsavedChanges()) {
+                            footerWrapper.visibility = View.GONE
+                        }
+                    }
+                    .start()
+            }
+        }
+
+        // 1. ІНТЕРФЕЙС ТА ТЕМА
+        bodyCol.addView(makeSectionHeader("Інтерфейс та тема", scale))
 
         bodyCol.addView(TextView(this).apply {
-            text = "Режим головного екрана:"
+            text = "Тема оформлення:"
             setTextColor(Color.parseColor(colTextMuted))
             textSize = 12.5f * scale
             setPadding(0, 0, 0, dp(6))
         })
-
-        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val pillFull = TextView(this).apply {
-            text = "⊞ Повний"
-            textSize = 13.5f * scale
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
+        bodyCol.addView(
+            makeStringPillSelector(
+                keys = listOf("auto", "light", "dark"),
+                labels = listOf("🌓 Авто", "☀️ Світла", "🌙 Темна"),
+                initial = selectedTheme,
+                scale = scale
+            ) {
+                selectedTheme = it
+                updateSaveBarVisibility()
             }
-        }
-        val pillCompact = TextView(this).apply {
-            text = "⚡ Компактний"
-            textSize = 13.5f * scale
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        fun refreshModePills() {
-            pillFull.background = roundedBg(
-                if (!selectedCompact) colAccent else colPillBg,
-                if (!selectedCompact) colAccent else colPillBorder,
-                12
-            )
-            pillFull.setTextColor(Color.parseColor(if (!selectedCompact) colTextDark else colTextPrimary))
-
-            pillCompact.background = roundedBg(
-                if (selectedCompact) colAccent else colPillBg,
-                if (selectedCompact) colAccent else colPillBorder,
-                12
-            )
-            pillCompact.setTextColor(Color.parseColor(if (selectedCompact) colTextDark else colTextPrimary))
-        }
-        pillFull.setOnClickListener {
-            selectedCompact = false
-            refreshModePills()
-        }
-        pillCompact.setOnClickListener {
-            selectedCompact = true
-            refreshModePills()
-        }
-        refreshModePills()
-        modeRow.addView(pillFull)
-        modeRow.addView(pillCompact)
-        bodyCol.addView(modeRow)
+        )
 
         bodyCol.addView(TextView(this).apply {
             text = "Масштаб тексту в додатку:"
@@ -1244,7 +1521,19 @@ class MainActivity : AppCompatActivity() {
         })
         bodyCol.addView(makePillSelector(intArrayOf(100, 110, 120, 130), "%", selectedFontPct, scale) {
             selectedFontPct = it
+            updateSaveBarVisibility()
         })
+
+        swGearCompact = createStyledSwitch(initShowCompactInGear)
+        bodyCol.addView(
+            makeSwitchRow(
+                "Перемикач вигляду в шестірні",
+                "Показувати кнопку компактного режиму в меню шестірні",
+                swGearCompact,
+                scale,
+                14
+            )
+        )
 
         bodyCol.addView(makeDivider())
 
@@ -1273,6 +1562,7 @@ class MainActivity : AppCompatActivity() {
             showQueuePickerDialog(selectedQueue) { picked ->
                 selectedQueue = picked
                 queuePill.text = "Черга $selectedQueue  ⌄"
+                updateSaveBarVisibility()
             }
         }
         queueRow.addView(queuePill)
@@ -1286,6 +1576,7 @@ class MainActivity : AppCompatActivity() {
         })
         bodyCol.addView(makePillSelector(intArrayOf(15, 30, 45, 60), " хв", selectedRemind, scale) {
             selectedRemind = it
+            updateSaveBarVisibility()
         })
 
         bodyCol.addView(TextView(this).apply {
@@ -1296,6 +1587,7 @@ class MainActivity : AppCompatActivity() {
         })
         bodyCol.addView(makePillSelector(intArrayOf(15, 30, 60), " хв", selectedSync, scale) {
             selectedSync = it
+            updateSaveBarVisibility()
         })
 
         bodyCol.addView(makeDivider())
@@ -1303,22 +1595,22 @@ class MainActivity : AppCompatActivity() {
         // 3. РОЗУМНІ СПОВІЩЕННЯ
         bodyCol.addView(makeSectionHeader("Сповіщення", scale))
 
-        val swOff = createStyledSwitch(Prefs.isNotifyBeforeOff(this))
+        swOff = createStyledSwitch(initOff)
         bodyCol.addView(makeSwitchRow("Перед відключенням", "Нагадувати, коли скоро зникне світло", swOff, scale))
 
-        val swOn = createStyledSwitch(Prefs.isNotifyBeforeOn(this))
+        swOn = createStyledSwitch(initOn)
         bodyCol.addView(makeSwitchRow("Перед подачею світла", "Нагадувати, коли світло скоро увімкнуть", swOn, scale, 10))
 
-        val swChanges = createStyledSwitch(Prefs.isChangeAlertsEnabled(this))
+        swChanges = createStyledSwitch(initChanges)
         bodyCol.addView(makeSwitchRow("Зміна графіка", "Сповіщати при оновленні годин за день", swChanges, scale, 10))
 
-        val swTomorrow = createStyledSwitch(Prefs.isNotifyTomorrowEnabled(this))
+        swTomorrow = createStyledSwitch(initTomorrow)
         bodyCol.addView(makeSwitchRow("Графік на завтра", "Одне сповіщення, коли з'явиться розклад", swTomorrow, scale, 10))
 
-        val swEmergency = createStyledSwitch(Prefs.isNotifyEmergencyEnabled(this))
+        swEmergency = createStyledSwitch(initEmergency)
         bodyCol.addView(makeSwitchRow("Екстрені відключення", "Пріоритетний алерт при аваріях", swEmergency, scale, 10))
 
-        val swQuiet = createStyledSwitch(Prefs.isQuietHoursEnabled(this))
+        swQuiet = createStyledSwitch(initQuiet)
         bodyCol.addView(makeSwitchRow("Тихі години", "Не турбувати вночі (окрім аварій)", swQuiet, scale, 10))
 
         val quietIntervalPill = TextView(this).apply {
@@ -1337,6 +1629,7 @@ class MainActivity : AppCompatActivity() {
                 quietStart = s
                 quietEnd = e
                 quietIntervalPill.text = "Інтервал тиші: ${String.format("%02d:00 – %02d:00", quietStart, quietEnd)}  ✎"
+                updateSaveBarVisibility()
             }
         }
         bodyCol.addView(quietIntervalPill)
@@ -1346,41 +1639,30 @@ class MainActivity : AppCompatActivity() {
         // 4. КОНСТРУКТОР БЛОКІВ ЕКРАНА
         bodyCol.addView(makeSectionHeader("Блоки на екрані (для повного режиму)", scale))
 
-        val swWeather = createStyledSwitch(Prefs.isShowWeather(this))
+        swWeather = createStyledSwitch(initWeather)
         bodyCol.addView(makeSwitchRow("Погода та Чорне море", "Температура, вітер, море", swWeather, scale))
 
-        val swNotices = createStyledSwitch(Prefs.isShowNotices(this))
+        swNotices = createStyledSwitch(initNotices)
         bodyCol.addView(makeSwitchRow("Міські сповіщення", "Новини про ремонти та аварії", swNotices, scale, 10))
 
-        val swHistory = createStyledSwitch(Prefs.isShowHistory(this))
+        swHistory = createStyledSwitch(initHistory)
         bodyCol.addView(makeSwitchRow("Історія змін за день", "Хронологія оновлень графіка", swHistory, scale, 10))
 
-        val swFavorites = createStyledSwitch(Prefs.isShowFavorites(this))
+        swFavorites = createStyledSwitch(initFavorites)
         bodyCol.addView(makeSwitchRow("Обране / Порівняти", "Верхня панель інших черг", swFavorites, scale, 10))
 
-        val swLiveVoting = createStyledSwitch(Prefs.isShowLiveVoting(this))
+        swLiveVoting = createStyledSwitch(initLiveVoting)
         bodyCol.addView(makeSwitchRow("Live-голосування", "Блок опитування про наявність світла", swLiveVoting, scale, 10))
-
-        // Якщо користувач у компактному режимі змінив тумблери блоків — автоматично вмикаємо повний режим
-        val blockSwitches = listOf(swWeather, swNotices, swHistory, swFavorites, swLiveVoting)
-        blockSwitches.forEach { sw ->
-            sw.setOnCheckedChangeListener { _, _ ->
-                if (selectedCompact) {
-                    selectedCompact = false
-                    refreshModePills()
-                }
-            }
-        }
 
         bodyCol.addView(makeDivider())
 
         // 5. ВІДЖЕТ
         bodyCol.addView(makeSectionHeader("Віджет на робочий стіл", scale))
 
-        val swWidgetTimeline = createStyledSwitch(Prefs.isWidgetShowTimeline(this))
+        swWidgetTimeline = createStyledSwitch(initWidgetTimeline)
         bodyCol.addView(makeSwitchRow("24-годинна шкала", "Кольорова лінія доби у віджеті", swWidgetTimeline, scale))
 
-        val swWidgetTrans = createStyledSwitch(Prefs.isWidgetTransparent(this))
+        swWidgetTrans = createStyledSwitch(initWidgetTrans)
         bodyCol.addView(makeSwitchRow("Напівпрозорий фон", "Краще поєднується зі шпалерами", swWidgetTrans, scale, 10))
 
         val btnPinWidget = TextView(this).apply {
@@ -1498,6 +1780,19 @@ class MainActivity : AppCompatActivity() {
 
         bodyCol.addView(aboutBox)
 
+        // Підписуємо всі тумблери на відстеження змін
+        val allSwitches = listOf(
+            swGearCompact,
+            swOff, swOn, swChanges, swTomorrow, swEmergency, swQuiet,
+            swWeather, swNotices, swHistory, swFavorites, swLiveVoting,
+            swWidgetTimeline, swWidgetTrans
+        )
+        allSwitches.forEach { sw ->
+            sw.setOnCheckedChangeListener { _, _ ->
+                updateSaveBarVisibility()
+            }
+        }
+
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
             clipToPadding = false
@@ -1509,51 +1804,13 @@ class MainActivity : AppCompatActivity() {
             addView(bodyCol)
         }
         rootOverlay.addView(scroll)
-
-        rootOverlay.addView(View(this).apply {
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
-        })
-
-        // Закріплена нижня панель кнопок
-        val footerBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor(colCardBg))
-            setPadding(dp(20), dp(12), dp(20), dp(18))
-        }
-
-        val btnCancel = TextView(this).apply {
-            text = "Закрити"
-            setTextColor(Color.parseColor(colTextMuted))
-            textSize = 14f * scale
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = roundedBg(colPillBg, colPillBorder, 14)
-            setPadding(dp(12), dp(13), dp(12), dp(13))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(10)
-            }
-        }
-
-        val btnSave = TextView(this).apply {
-            text = "Зберегти"
-            setTextColor(Color.parseColor(colTextDark))
-            textSize = 14f * scale
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = roundedBg(colAccent, colAccent, 14)
-            setPadding(dp(12), dp(13), dp(12), dp(13))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
-        }
-
-        footerBar.addView(btnCancel)
-        footerBar.addView(btnSave)
-        rootOverlay.addView(footerBar)
+        rootOverlay.addView(footerWrapper)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootOverlay) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            headerBar.setPadding(dp(20), bars.top + dp(14), dp(20), dp(14))
+            headerBar.setPadding(dp(16), bars.top + dp(14), dp(20), dp(14))
             footerBar.setPadding(dp(20), dp(12), dp(20), bars.bottom + dp(14))
+            bodyCol.setPadding(dp(20), dp(18), dp(20), bars.bottom + dp(24))
             insets
         }
 
@@ -1581,10 +1838,10 @@ class MainActivity : AppCompatActivity() {
         btnChangelogHistory.setOnClickListener {
             AppUpdater.showChangelogHistoryDialog(this)
         }
-        btnCancel.setOnClickListener { closeFullScreenSettings() }
         btnSave.setOnClickListener {
-            Prefs.setCompactMode(this, selectedCompact)
+            Prefs.setThemeMode(this, selectedTheme)
             Prefs.setFontScalePercent(this, selectedFontPct)
+            Prefs.setShowCompactInGear(this, swGearCompact.isChecked)
             Prefs.setQueue(this, selectedQueue)
             Prefs.setRemindMinutes(this, selectedRemind)
             Prefs.setSyncIntervalMinutes(this, selectedSync)
@@ -1622,7 +1879,6 @@ class MainActivity : AppCompatActivity() {
             closeFullScreenSettings()
         }
 
-        // Плавна анімація появи без дьоргання
         rootOverlay.alpha = 0f
         rootOverlay.translationY = dp(32).toFloat()
         settingsOverlay = rootOverlay

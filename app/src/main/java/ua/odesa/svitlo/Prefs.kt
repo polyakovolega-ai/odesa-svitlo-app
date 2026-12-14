@@ -26,9 +26,18 @@ object Prefs {
     fun getSyncIntervalMinutes(ctx: Context): Int = sp(ctx).getInt("sync_interval_min", 15)
     fun setSyncIntervalMinutes(ctx: Context, min: Int) = sp(ctx).edit().putInt("sync_interval_min", min).apply()
 
-    // Режим відображення та масштаб шрифту
+    // Режим відображення, тема та масштаб шрифту
     fun isCompactMode(ctx: Context): Boolean = sp(ctx).getBoolean("ui_compact_mode", false)
     fun setCompactMode(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("ui_compact_mode", v).apply()
+
+    fun isShowCompactInGear(ctx: Context): Boolean = sp(ctx).getBoolean("ui_show_compact_in_gear", true)
+    fun setShowCompactInGear(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("ui_show_compact_in_gear", v).apply()
+
+    fun getThemeMode(ctx: Context): String = sp(ctx).getString("ui_theme_mode", "auto") ?: "auto"
+    fun setThemeMode(ctx: Context, mode: String) {
+        val clean = if (mode in listOf("auto", "light", "dark")) mode else "auto"
+        sp(ctx).edit().putString("ui_theme_mode", clean).apply()
+    }
 
     fun getFontScalePercent(ctx: Context): Int = sp(ctx).getInt("ui_font_scale_pct", 100)
     fun setFontScalePercent(ctx: Context, pct: Int) =
