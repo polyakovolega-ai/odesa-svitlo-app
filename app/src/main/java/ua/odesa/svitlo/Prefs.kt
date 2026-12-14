@@ -93,6 +93,9 @@ object Prefs {
     fun setWidgetTransparent(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("widget_transparent", v).apply()
 
     // Кеш та службові дані
+    fun getCachedRawJson(ctx: Context): String = sp(ctx).getString("cached_raw_json", "") ?: ""
+    fun setCachedRawJson(ctx: Context, json: String) = sp(ctx).edit().putString("cached_raw_json", json).apply()
+
     fun getLastSync(ctx: Context): String = sp(ctx).getString("last_sync", "") ?: ""
     fun setLastSync(ctx: Context, v: String) = sp(ctx).edit().putString("last_sync", v).apply()
 
