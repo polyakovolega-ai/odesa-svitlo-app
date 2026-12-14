@@ -28,6 +28,7 @@ class SyncWorker(
             if (schedule == null) {
                 Prefs.setLastError(ctx, "Не вдалося розібрати schedule.json")
                 SvitloWidgetProvider.updateAllWidgets(ctx)
+                AppUpdater.checkInBackground(ctx)
                 return Result.retry()
             }
 
@@ -86,6 +87,7 @@ class SyncWorker(
 
             AlarmScheduler.scheduleForSchedule(ctx, schedule)
             SvitloWidgetProvider.updateAllWidgets(ctx)
+            AppUpdater.checkInBackground(ctx)
             Result.success()
         } catch (e: Exception) {
             Prefs.setLastError(ctx, "Помилка мережі")

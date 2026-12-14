@@ -116,4 +116,17 @@ object Prefs {
 
     fun getLastEmergencySig(ctx: Context): String = sp(ctx).getString("last_emergency_sig", "") ?: ""
     fun setLastEmergencySig(ctx: Context, v: String) = sp(ctx).edit().putString("last_emergency_sig", v).apply()
+
+    // Оновлення додатку
+    fun getLastNotifiedUpdateCode(ctx: Context): Long = sp(ctx).getLong("last_notified_update_code", 0L)
+    fun setLastNotifiedUpdateCode(ctx: Context, code: Long) = sp(ctx).edit().putLong("last_notified_update_code", code).apply()
+
+    fun getLatestKnownBuild(ctx: Context): Long = sp(ctx).getLong("latest_known_build", 0L)
+    fun setLatestKnownBuild(ctx: Context, build: Long) = sp(ctx).edit().putLong("latest_known_build", build).apply()
+
+    fun getLatestKnownTag(ctx: Context): String = sp(ctx).getString("latest_known_tag", "") ?: ""
+    fun setLatestKnownTag(ctx: Context, tag: String) = sp(ctx).edit().putString("latest_known_tag", tag).apply()
+
+    fun getLatestKnownChangelog(ctx: Context): String = sp(ctx).getString("latest_known_changelog", "") ?: ""
+    fun setLatestKnownChangelog(ctx: Context, text: String) = sp(ctx).edit().putString("latest_known_changelog", text).apply()
 }

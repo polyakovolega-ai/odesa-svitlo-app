@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "OdesaSvitloApp/1.3")
+                setRequestProperty("User-Agent", "OdesaSvitloApp/1.4")
             }
             val code = conn.responseCode
             if (code == 200) {
@@ -500,7 +500,7 @@ class MainActivity : AppCompatActivity() {
                   if (el.dataset && el.dataset.appOfflineTitle === '1') return el;
                   if (el.children.length === 0) {
                     var t = (el.textContent || '').trim();
-                    if (t === 'ДТЕК Одеса') return el;
+                    if (t === 'Світло Одеса') return el;
                   }
                 }
                 return null;
@@ -546,7 +546,7 @@ class MainActivity : AppCompatActivity() {
                     if (sitePill) sitePill.style.display = 'none';
                   } else {
                     titleEl.dataset.isOfflineNow = '0';
-                    titleEl.textContent = titleEl.dataset.origText || 'ДТЕК Одеса';
+                    titleEl.textContent = titleEl.dataset.origText || 'Світло Одеса';
                     titleEl.style.color = '';
                     titleEl.style.cursor = '';
                     if (sitePill) sitePill.style.display = '';
@@ -561,7 +561,7 @@ class MainActivity : AppCompatActivity() {
               }
 
               var allMarkers = [
-                'ДТЕК Одеса',
+                'Світло Одеса',
                 'Графік на добу',
                 'Інтервали за графіком',
                 'Чорне море',
@@ -632,6 +632,7 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript(js, null)
     }
 
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (webView.canGoBack()) {
             webView.goBack()
@@ -681,7 +682,7 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         dialog.window?.decorView?.post {
-            if (dialog.window?.decorView?.height ?: 0 > maxH) {
+            if ((dialog.window?.decorView?.height ?: 0) > maxH) {
                 dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.93).toInt(), maxH)
             }
         }
@@ -983,12 +984,113 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(btnTools)
 
+        card.addView(makeDivider())
+
+        // 5. ПРО ДОДАТОК (Окрема секція: версія, оновлення, філософія, історія змін)
+        card.addView(makeSectionHeader("Про додаток"))
+
+        val (currentBuild, currentVerName) = AppUpdater.getCurrentVersion(this)
+        val knownLatestBuild = Prefs.getLatestKnownBuild(this)
+        val knownLatestTag = Prefs.getLatestKnownTag(this)
+        val hasKnownUpdate = knownLatestBuild > currentBuild && knownLatestTag.isNotEmpty()
+
+        val aboutBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#0F172A", "#1E293B", 16)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+
+        val versionHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val versionCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+        }
+        versionCol.addView(TextView(this).apply {
+            text = "Світло Одеса"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+        })
+        versionCol.addView(TextView(this).apply {
+            text = "Версія v$currentVerName (збірка #$currentBuild)"
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12f
+            setPadding(0, dp(2), 0, 0)
+        })
+
+        val btnCheckUpdate = TextView(this).apply {
+            text = if (hasKnownUpdate) "Оновити до $knownLatestTag" else "Перевірити оновлення"
+            setTextColor(Color.parseColor(if (hasKnownUpdate) colTextDark else colTextPrimary))
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(
+                if (hasKnownUpdate) colAccent else colPillBg,
+                if (hasKnownUpdate) colAccent else colPillBorder,
+                11
+            )
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+
+        versionHeaderRow.addView(versionCol)
+        versionHeaderRow.addView(btnCheckUpdate)
+        aboutBox.addView(versionHeaderRow)
+
+        aboutBox.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
+            ).apply {
+                topMargin = dp(11)
+                bottomMargin = dp(11)
+            }
+        })
+
+        aboutBox.addView(TextView(this).apply {
+            text = "Філософія додатку"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(4))
+        })
+
+        aboutBox.addView(TextView(this).apply {
+            text = "Легкий автономний інструмент для одеситів без реклами, трекерів та зайвого шуму. " +
+                "Зберігає розклад у пам'яті для роботи повністю офлайн, локально попереджає про відключення " +
+                "без сторонніх хмарних серверів і дозволяє налаштувати екран під себе."
+            setTextColor(Color.parseColor(colTextMuted))
+            textSize = 12.5f
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+
+        val btnChangelogHistory = TextView(this).apply {
+            text = "📋  Історія версій та змін"
+            setTextColor(Color.parseColor(colTextPrimary))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg(colPillBg, colPillBorder, 12)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        }
+        aboutBox.addView(btnChangelogHistory)
+
+        card.addView(aboutBox)
+
         // Нижні кнопки
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(14) }
         }
 
         val btnCancel = TextView(this).apply {
@@ -1027,6 +1129,23 @@ class MainActivity : AppCompatActivity() {
             SvitloWidgetProvider.requestPinWidget(this)
         }
         btnTools.setOnClickListener { showSystemPermissionsMenu() }
+        btnCheckUpdate.setOnClickListener {
+            btnCheckUpdate.text = "Перевірка..."
+            AppUpdater.checkForUpdates(this, silent = false) { newTag ->
+                if (newTag != null) {
+                    btnCheckUpdate.text = "Оновити до $newTag"
+                    btnCheckUpdate.setTextColor(Color.parseColor(colTextDark))
+                    btnCheckUpdate.background = roundedBg(colAccent, colAccent, 11)
+                } else {
+                    btnCheckUpdate.text = "Перевірити оновлення"
+                    btnCheckUpdate.setTextColor(Color.parseColor(colTextPrimary))
+                    btnCheckUpdate.background = roundedBg(colPillBg, colPillBorder, 11)
+                }
+            }
+        }
+        btnChangelogHistory.setOnClickListener {
+            AppUpdater.showChangelogHistoryDialog(this)
+        }
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnSave.setOnClickListener {
             Prefs.setQueue(this, selectedQueue)
@@ -1240,7 +1359,7 @@ class MainActivity : AppCompatActivity() {
         addActionButton("🔔  Надіслати тестове сповіщення") {
             NotificationHelper.show(
                 this, 9999,
-                "⚡ ДТЕК Одеса • Черга ${Prefs.getQueue(this)}",
+                "⚡ Світло Одеса • Черга ${Prefs.getQueue(this)}",
                 "Тестове локальне сповіщення (за ${Prefs.getRemindMinutes(this)} хв)."
             )
         }
@@ -1269,10 +1388,6 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, "Оптимізація батареї вже вимкнена ✓", Toast.LENGTH_SHORT).show()
             }
-        }
-
-        addActionButton("🔄  Перевірити оновлення додатку") {
-            AppUpdater.checkForUpdates(this, silent = false)
         }
 
         card.addView(TextView(this).apply {
@@ -1314,7 +1429,7 @@ class MainActivity : AppCompatActivity() {
         fun testNotification() {
             NotificationHelper.show(
                 this@MainActivity, 9998,
-                "⚡ ДТЕК Одеса • Черга ${Prefs.getQueue(this@MainActivity)}",
+                "⚡ Світло Одеса • Черга ${Prefs.getQueue(this@MainActivity)}",
                 "Тест з інтерфейсу сайту через нативний додаток ✓"
             )
         }
