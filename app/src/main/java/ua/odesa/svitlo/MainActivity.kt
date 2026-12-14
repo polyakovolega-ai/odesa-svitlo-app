@@ -23,7 +23,9 @@ import android.view.ViewGroup
 import android.view.Window
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -53,6 +55,10 @@ class MainActivity : AppCompatActivity() {
     private val colTextDark = "#0B1020"
     private val colTrackOff = "#334155"
 
+    companion object {
+        private const val OFFLINE_BASE_URL = "https://offline.odesa.svitlo/"
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,10 +74,11 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setOnClickListener { showNativeSettingsDialog() }
 
         swipeRefresh.setOnRefreshListener {
-            webView.reload()
+            webView.loadUrl(Prefs.SITE_URL)
             SyncWorker.enqueueNow(this)
         }
 
+        webView.setBackgroundColor(Color.parseColor("#0B1020"))
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -86,7 +93,7 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
-                return if (url.startsWith("https://polyakovolega-ai.github.io/")) {
+                return if (url.startsWith("https://polyakovolega-ai.github.io/") || url.startsWith(OFFLINE_BASE_URL)) {
                     false
                 } else {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -96,7 +103,31 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 swipeRefresh.isRefreshing = false
-                applyWebUiConstructor()
+                if (!url.startsWith(OFFLINE_BASE_URL)) {
+                    applyWebUiConstructor()
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (request.isForMainFrame) {
+                    swipeRefresh.isRefreshing = false
+                    showOfflineFallbackPage("Немає підключення до інтернету")
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                    swipeRefresh.isRefreshing = false
+                    showOfflineFallbackPage("Сервер тимчасово недоступний (помилка ${errorResponse.statusCode})")
+                }
             }
         }
 
@@ -105,6 +136,197 @@ class MainActivity : AppCompatActivity() {
         SyncWorker.schedulePeriodic(this)
         SyncWorker.enqueueNow(this)
         AppUpdater.checkForUpdates(this, silent = true)
+    }
+
+    private fun showOfflineFallbackPage(reason: String) {
+        val queue = Prefs.getQueue(this)
+        val lastSync = Prefs.getLastSync(this).ifEmpty { "невідомо" }
+        val slots = ScheduleParser.slotsFromCachedString(Prefs.getCachedSlots(this))
+
+        val scheduleHtml = if (slots != null) {
+            val nowMin = ScheduleParser.nowMinutesOfDay()
+            val intervals = ScheduleParser.slotsToOffIntervals(slots)
+            val schedule = DaySchedule(queue, slots, intervals)
+            val isLightOn = schedule.isLightNow(nowMin)
+            val next = schedule.getNextTransition(nowMin)
+
+            val statusBadge = if (isLightOn) "● СВІТЛО Є" else "● ВІДКЛЮЧЕННЯ"
+            val statusColor = if (isLightOn) "#34D399" else "#F87171"
+            val statusCardBg = if (isLightOn) "#0E2229" else "#231420"
+            val statusCardBorder = if (isLightOn) "#1E464D" else "#4C1D29"
+            val statusTitle = if (isLightOn) "Світло зараз є" else "Світла немає"
+
+            val nextLine = if (next != null) {
+                val targetMin = if (next.isDayTomorrow) next.minuteOfDay + 1440 else next.minuteOfDay
+                val diff = (targetMin - nowMin).coerceAtLeast(0)
+                val h = diff / 60
+                val m = diff % 60
+                val leftStr = if (h > 0) "${h} год ${m} хв" else "${m} хв"
+                val timeStr = TimeInterval.formatMin(next.minuteOfDay)
+                if (next.turningLightOn) {
+                    "Орієнтовне увімкнення о <b>$timeStr</b> (через $leftStr)"
+                } else {
+                    "Орієнтовне відключення о <b>$timeStr</b> (через $leftStr)"
+                }
+            } else {
+                "До кінця доби змін не заплановано"
+            }
+
+            val barsHtml = buildString {
+                for (i in 0 until 48) {
+                    val color = if (slots[i]) "#22C55E" else "#EF4444"
+                    append("<div class='slot' style='background:$color'></div>")
+                }
+            }
+            val nowPercent = ((nowMin / 1440.0) * 100.0).coerceIn(0.0, 100.0)
+
+            val intervalsHtml = if (intervals.isEmpty()) {
+                "<div class='interval-item'><span style='color:#34D399'>Сьогодні без відключень</span></div>"
+            } else {
+                intervals.joinToString("") { iv ->
+                    val durMin = (iv.endMin - iv.startMin).coerceAtLeast(0)
+                    val dh = durMin / 60
+                    val dm = durMin % 60
+                    val durText = if (dm > 0) "${dh}.5 год" else "${dh} год"
+                    """
+                    <div class='interval-item'>
+                      <div>
+                        <div class='iv-time'><span class='dot-red'></span> ${iv.format()}</div>
+                        <div class='iv-sub'>Відключення</div>
+                      </div>
+                      <div class='iv-badge'>$durText</div>
+                    </div>
+                    """.trimIndent()
+                }
+            }
+
+            """
+            <div class='card' style='background:$statusCardBg;border-color:$statusCardBorder'>
+              <div class='badge' style='color:$statusColor'>$statusBadge</div>
+              <div class='status-title'>$statusTitle</div>
+              <div class='status-sub'>Черга $queue • Збережений графік</div>
+              <div class='next-box'>$nextLine</div>
+            </div>
+
+            <div class='card'>
+              <div class='card-title'>Графік на добу (офлайн-копія)</div>
+              <div class='timeline-wrap'>
+                <div class='timeline'>$barsHtml</div>
+                <div class='now-pin' style='left:${String.format(java.util.Locale.US, "%.2f", nowPercent)}%'></div>
+              </div>
+              <div class='hours-scale'>
+                <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+              </div>
+            </div>
+
+            <div class='card'>
+              <div class='card-title'>Інтервали за графіком</div>
+              $intervalsHtml
+            </div>
+            """.trimIndent()
+        } else {
+            """
+            <div class='card' style='text-align:center;padding:28px 18px'>
+              <div style='font-size:34px;margin-bottom:10px'>📡</div>
+              <div class='status-title' style='font-size:18px'>Збереженого графіка ще немає</div>
+              <div class='status-sub' style='margin-top:8px;line-height:1.45'>
+                Підключіться до мережі хоча б один раз, щоб додаток зберіг розклад для роботи без інтернету.
+              </div>
+            </div>
+            """.trimIndent()
+        }
+
+        val html = """
+            <!DOCTYPE html>
+            <html lang="uk">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+              <style>
+                * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+                body { background: #0B1020; color: #F8FAFC; padding: 12px 12px 76px 12px; }
+                .offline-banner {
+                  background: #2A1B12; border: 1px solid #92400E; border-radius: 16px;
+                  padding: 12px 14px; margin-bottom: 12px;
+                  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+                }
+                .ob-title { color: #FBBF24; font-size: 13.5px; font-weight: 700; }
+                .ob-sub { color: #CBD5E1; font-size: 12px; margin-top: 3px; }
+                .btn-retry {
+                  background: #F59E0B; color: #0B1020; border: none; border-radius: 10px;
+                  padding: 9px 13px; font-size: 13px; font-weight: 700; white-space: nowrap;
+                }
+                .header {
+                  background: #12192B; border: 1px solid #243047; border-radius: 16px;
+                  padding: 12px 14px; margin-bottom: 12px;
+                  display: flex; align-items: center; justify-content: space-between;
+                }
+                .h-title { font-size: 15px; font-weight: 700; }
+                .h-sub { font-size: 11.5px; color: #94A3B8; margin-top: 2px; }
+                .q-pill {
+                  background: #F59E0B; color: #0B1020; font-weight: 800; font-size: 13px;
+                  padding: 6px 12px; border-radius: 10px;
+                }
+                .card {
+                  background: #12192B; border: 1px solid #243047; border-radius: 18px;
+                  padding: 15px; margin-bottom: 12px;
+                }
+                .badge { font-size: 11.5px; font-weight: 800; letter-spacing: 0.4px; margin-bottom: 6px; }
+                .status-title { font-size: 22px; font-weight: 800; }
+                .status-sub { font-size: 12.5px; color: #94A3B8; margin-top: 3px; }
+                .next-box {
+                  margin-top: 12px; padding: 10px 12px; border-radius: 12px;
+                  background: rgba(11,16,32,0.55); font-size: 13px; color: #E2E8F0;
+                }
+                .card-title { font-size: 14px; font-weight: 700; margin-bottom: 12px; color: #E2E8F0; }
+                .timeline-wrap { position: relative; padding: 4px 0; }
+                .timeline { display: flex; gap: 2px; height: 22px; }
+                .slot { flex: 1; border-radius: 3px; }
+                .now-pin {
+                  position: absolute; top: 0; bottom: 0; width: 2.5px;
+                  background: #FFFFFF; border-radius: 2px; box-shadow: 0 0 6px #FFFFFF;
+                }
+                .hours-scale {
+                  display: flex; justify-content: space-between;
+                  font-size: 11px; color: #64748B; margin-top: 6px;
+                }
+                .interval-item {
+                  background: #172036; border: 1px solid #26334D; border-radius: 12px;
+                  padding: 11px 13px; margin-top: 8px;
+                  display: flex; align-items: center; justify-content: space-between;
+                }
+                .iv-time { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+                .dot-red { width: 8px; height: 8px; border-radius: 50%; background: #EF4444; display: inline-block; }
+                .iv-sub { font-size: 11.5px; color: #94A3B8; margin-top: 2px; padding-left: 16px; }
+                .iv-badge {
+                  background: #2C1822; color: #FCA5A5; border: 1px solid #5B2333;
+                  font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+                }
+              </style>
+            </head>
+            <body>
+              <div class="offline-banner">
+                <div>
+                  <div class="ob-title">⚠️ На даний момент зв'язок із сервером відсутній</div>
+                  <div class="ob-sub">$reason • Оновлено о $lastSync</div>
+                </div>
+                <button class="btn-retry" onclick="if(window.AndroidBridge) AndroidBridge.retryLoad()">Оновити</button>
+              </div>
+
+              <div class="header">
+                <div>
+                  <div class="h-title">⚡ ДТЕК Одеса</div>
+                  <div class="h-sub">Автономний режим додатку</div>
+                </div>
+                <div class="q-pill">Черга $queue</div>
+              </div>
+
+              $scheduleHtml
+            </body>
+            </html>
+        """.trimIndent()
+
+        webView.loadDataWithBaseURL(OFFLINE_BASE_URL, html, "text/html", "UTF-8", null)
     }
 
     private fun applyWebUiConstructor() {
@@ -121,6 +343,21 @@ class MainActivity : AppCompatActivity() {
                 style.id = 'app-hide-css';
                 style.textContent = '.app-hide-block { display: none !important; }';
                 (document.head || document.documentElement).appendChild(style);
+              }
+
+              if (!document.getElementById('app-net-banner')) {
+                var banner = document.createElement('div');
+                banner.id = 'app-net-banner';
+                banner.style.cssText = 'display:none;position:sticky;top:0;z-index:9999;background:#2A1B12;color:#FBBF24;border-bottom:1px solid #92400E;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;';
+                banner.textContent = '⚠️ Немає зв\'язку з сервером • Показано збережені дані';
+                document.body.insertBefore(banner, document.body.firstChild);
+
+                function updateNetBanner() {
+                  banner.style.display = navigator.onLine ? 'none' : 'block';
+                }
+                window.addEventListener('offline', updateNetBanner);
+                window.addEventListener('online', updateNetBanner);
+                updateNetBanner();
               }
 
               var allMarkers = [
@@ -613,7 +850,11 @@ class MainActivity : AppCompatActivity() {
             Prefs.setWidgetShowTimeline(this, swWidgetTimeline.isChecked)
             Prefs.setWidgetTransparent(this, swWidgetTrans.isChecked)
 
-            applyWebUiConstructor()
+            if (webView.url?.startsWith(OFFLINE_BASE_URL) == true) {
+                showOfflineFallbackPage("Немає підключення до інтернету")
+            } else {
+                applyWebUiConstructor()
+            }
             SyncWorker.schedulePeriodic(this)
             SyncWorker.enqueueNow(this)
             SvitloWidgetProvider.updateAllWidgets(this)
@@ -848,6 +1089,14 @@ class MainActivity : AppCompatActivity() {
     inner class WebAppBridge {
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
+
+        @JavascriptInterface
+        fun retryLoad() {
+            runOnUiThread {
+                webView.loadUrl(Prefs.SITE_URL)
+                SyncWorker.enqueueNow(this@MainActivity)
+            }
+        }
 
         @JavascriptInterface
         fun syncSettings(queue: String, remindMinutes: Int, enabled: Boolean) {
