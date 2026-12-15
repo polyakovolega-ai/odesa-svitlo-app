@@ -288,44 +288,92 @@ object WidgetScheduleParser {
 
 object ScheduleDiffCalculator {
 
-    fun compare(oldSnap: QueueDaySnapshot, newSnap: QueueDaySnapshot): ScheduleDiffReport {
-        val oldOffSlots = oldSnap.todayStates.count { it == 1 }
-        val newOffSlots = newSnap.todayStates.count { it == 1 }
+    private val ISO_DATE_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
-        val oldOffIntervals = WidgetScheduleParser.groupIntervals(oldSnap.todayStates)
-            .filter { it.state == 1 }
-            .map { it.rangeText }
-            .toSet()
+    fun extractDateKey(updatedAtRaw: String?): String {
+        val prefix = updatedAtRaw?.trim()?.take(10).orEmpty()
+        return if (ISO_DATE_RE.matches(prefix)) prefix else ""
+    }
 
-        val newOffIntervals = WidgetScheduleParser.groupIntervals(newSnap.todayStates)
-            .filter { it.state == 1 }
-            .map { it.rangeText }
-            .toSet()
+    private fun slotsToRanges(slots: List<Int>): List<String> {
+        if (slots.isEmpty()) return emptyList()
+        val sorted = slots.filter { it in 0..47 }.distinct().sorted()
+        if (sorted.isEmpty()) return emptyList()
+        val ranges = ArrayList<String>()
+        var start = sorted[0]
+        var prev = sorted[0]
+        for (i in 1 until sorted.size) {
+            val cur = sorted[i]
+            if (cur == prev + 1) {
+                prev = cur
+            } else {
+                ranges.add("${WidgetScheduleParser.slotToTime(start)}–${WidgetScheduleParser.slotToTime(prev + 1)}")
+                start = cur
+                prev = cur
+            }
+        }
+        ranges.add("${WidgetScheduleParser.slotToTime(start)}–${WidgetScheduleParser.slotToTime(prev + 1)}")
+        return ranges
+    }
 
-        val todayChanged = oldOffIntervals != newOffIntervals
-        val tomorrowJustAppeared = !oldSnap.hasTomorrow && newSnap.hasTomorrow
-        val tomorrowChanged = oldSnap.hasTomorrow && newSnap.hasTomorrow &&
+    fun compare(
+        oldSnap: QueueDaySnapshot,
+        newSnap: QueueDaySnapshot,
+        includeTomorrow: Boolean = true
+    ): ScheduleDiffReport {
+        if (oldSnap.updatedAtRaw.isBlank() || oldSnap.queue != newSnap.queue) {
+            return ScheduleDiffReport(changed = false, headline = "", details = "")
+        }
+
+        val oldDate = extractDateKey(oldSnap.updatedAtRaw)
+        val newDate = extractDateKey(newSnap.updatedAtRaw)
+        val isDifferentDay = oldDate.isNotEmpty() && newDate.isNotEmpty() && oldDate != newDate
+
+        val fromSlot = newSnap.curSlot.coerceIn(0, 47)
+
+        val oldFutureOff = ArrayList<Int>()
+        val newFutureOff = ArrayList<Int>()
+        val addedSlots = ArrayList<Int>()
+        val removedSlots = ArrayList<Int>()
+
+        if (!isDifferentDay) {
+            for (s in fromSlot..47) {
+                val oldIsOff = oldSnap.todayStates[s] == 1
+                val newIsOff = newSnap.todayStates[s] == 1
+                if (oldIsOff) oldFutureOff.add(s)
+                if (newIsOff) newFutureOff.add(s)
+                if (!oldIsOff && newIsOff) addedSlots.add(s)
+                if (oldIsOff && !newIsOff) removedSlots.add(s)
+            }
+        }
+
+        val todayChanged = !isDifferentDay && (addedSlots.isNotEmpty() || removedSlots.isNotEmpty())
+        val tomorrowJustAppeared = includeTomorrow && !oldSnap.hasTomorrow && newSnap.hasTomorrow
+        val tomorrowChanged = includeTomorrow && oldSnap.hasTomorrow && newSnap.hasTomorrow &&
             !oldSnap.tomorrowStates.contentEquals(newSnap.tomorrowStates)
 
         if (!todayChanged && !tomorrowJustAppeared && !tomorrowChanged) {
             return ScheduleDiffReport(changed = false, headline = "", details = "")
         }
 
+        val oldOffSlots = oldFutureOff.size
+        val newOffSlots = newFutureOff.size
         val deltaSlots = newOffSlots - oldOffSlots
         val oldDur = WidgetScheduleParser.formatSlotsDuration(oldOffSlots)
         val newDur = WidgetScheduleParser.formatSlotsDuration(newOffSlots)
+        val scopePrefix = if (fromSlot > 0) "до кінця доби: " else ""
 
         val headline = when {
             todayChanged && deltaSlots < 0 -> {
                 val diff = WidgetScheduleParser.formatSlotsDuration(-deltaSlots)
-                "Світла стало більше на $diff (було $oldDur, стало $newDur)"
+                "Світла стало більше на $diff (${scopePrefix}було $oldDur, стало $newDur)"
             }
             todayChanged && deltaSlots > 0 -> {
                 val diff = WidgetScheduleParser.formatSlotsDuration(deltaSlots)
-                "Відключень побільшало на $diff (було $oldDur, стало $newDur)"
+                "Відключень побільшало на $diff (${scopePrefix}було $oldDur, стало $newDur)"
             }
             todayChanged && deltaSlots == 0 -> {
-                "Час відключень зсунувся, тривалість без змін ($newDur)"
+                "Час відключень зсунувся, тривалість без змін (${scopePrefix}$newDur)"
             }
             tomorrowJustAppeared -> {
                 val tomOff = newSnap.tomorrowStates.count { it == 1 }
@@ -339,16 +387,20 @@ object ScheduleDiffCalculator {
         val lines = ArrayList<String>()
 
         if (todayChanged) {
-            val removed = oldOffIntervals - newOffIntervals
-            val added = newOffIntervals - oldOffIntervals
-            if (removed.isNotEmpty()) {
-                lines.add("Прибрали: ${removed.joinToString(", ")}")
+            val removedRanges = slotsToRanges(removedSlots)
+            val addedRanges = slotsToRanges(addedSlots)
+            if (removedRanges.isNotEmpty()) {
+                lines.add("Прибрали: ${removedRanges.joinToString(", ")}")
             }
-            if (added.isNotEmpty()) {
-                lines.add("Додали: ${added.joinToString(", ")}")
+            if (addedRanges.isNotEmpty()) {
+                lines.add("Додали: ${addedRanges.joinToString(", ")}")
             }
-            val currentSummary = if (newOffIntervals.isEmpty()) "без відключень" else newOffIntervals.joinToString(", ")
-            lines.add("Сьогодні: $currentSummary")
+            val remainingIntervals = WidgetScheduleParser.groupIntervals(newSnap.todayStates)
+                .filter { it.state == 1 && it.endSlot > fromSlot }
+                .map { it.rangeText }
+            val currentSummary = if (remainingIntervals.isEmpty()) "без відключень" else remainingIntervals.joinToString(", ")
+            val summaryLabel = if (fromSlot > 0) "Залишок сьогодні" else "Сьогодні"
+            lines.add("$summaryLabel: $currentSummary")
         }
 
         if (tomorrowJustAppeared || tomorrowChanged) {
