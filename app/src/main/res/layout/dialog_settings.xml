@@ -38,7 +38,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:text="Тема оформлення:"
             android:textColor="#94A3B8"
             android:textSize="13sp" />
@@ -56,19 +56,28 @@
             android:id="@+id/cbChangeNotify"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:text="Сповіщати про зміну графіка (з розрахунком різниці годин)"
             android:textColor="#F8FAFC"
-            android:textSize="13.5sp" />
+            android:textSize="13sp" />
+
+        <CheckBox
+            android:id="@+id/cbTomorrowNotify"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Сповіщати про появу графіка на завтра"
+            android:textColor="#F8FAFC"
+            android:textSize="13sp" />
 
         <CheckBox
             android:id="@+id/cbReminderNotify"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:text="Нагадувати перед вимкненням / подачею світла"
             android:textColor="#F8FAFC"
-            android:textSize="13.5sp" />
+            android:textSize="13sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -92,10 +101,19 @@
                 android:background="#161F33" />
         </LinearLayout>
 
+        <CheckBox
+            android:id="@+id/cbQuietHours"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Тихі години (23:00 – 07:00, без звуку вночі)"
+            android:textColor="#F8FAFC"
+            android:textSize="13sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:text="Додати віджет на головний екран:"
             android:textColor="#94A3B8"
             android:textSize="13sp" />
@@ -107,9 +125,39 @@
             android:orientation="horizontal">
 
             <Button
+                android:id="@+id/btnPin1x1"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginRight="6dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E293B"
+                android:text="+ 1×1 Міні"
+                android:textAllCaps="false"
+                android:textColor="#F8FAFC"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnPin2x1"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E293B"
+                android:text="+ 2×1 Таймер"
+                android:textAllCaps="false"
+                android:textColor="#F8FAFC"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
                 android:id="@+id/btnPin2x2"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginRight="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
@@ -121,7 +169,7 @@
             <Button
                 android:id="@+id/btnPin4x1"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
                 android:text="+ 4×1 Стрічка"
@@ -139,7 +187,7 @@
             <Button
                 android:id="@+id/btnPin3x2"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginRight="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
@@ -151,7 +199,7 @@
             <Button
                 android:id="@+id/btnPin4x2"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
                 android:text="+ 4×2 Інформер"
@@ -160,11 +208,41 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnCheckUpdates"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginRight="6dp"
+                android:layout_weight="1"
+                android:backgroundTint="#161F33"
+                android:text="Оновлення APK"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnChangelog"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:backgroundTint="#161F33"
+                android:text="Історія змін"
+                android:textAllCaps="false"
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <Button
             android:id="@+id/btnSaveSettings"
             android:layout_width="match_parent"
             android:layout_height="46dp"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:backgroundTint="#F59E0B"
             android:text="Зберегти"
             android:textAllCaps="false"
