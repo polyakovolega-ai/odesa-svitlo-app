@@ -108,6 +108,24 @@ object WidgetUpdater {
         scheduleNextMinuteTick(appCtx)
     }
 
+    private fun widgetMinWidthDp(mgr: AppWidgetManager, id: Int, fallbackDp: Float): Float {
+        return try {
+            val w = mgr.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+            if (w > 40) w.toFloat() else fallbackDp
+        } catch (_: Exception) {
+            fallbackDp
+        }
+    }
+
+    private fun widgetMinHeightDp(mgr: AppWidgetManager, id: Int, fallbackDp: Float): Float {
+        return try {
+            val h = mgr.getAppWidgetOptions(id)?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+            if (h > 30) h.toFloat() else fallbackDp
+        } catch (_: Exception) {
+            fallbackDp
+        }
+    }
+
     private fun openAppPendingIntent(context: Context, reqCode: Int): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -196,16 +214,6 @@ object WidgetUpdater {
     ) {
         val isOff = snap.curState == 1
         val bgRes = if (transparent) R.drawable.widget_bg_translucent else R.drawable.widget_bg_dark
-        val bmp = if (showTimeline) {
-            ScheduleBarRenderer.renderBarBitmap(
-                context = context,
-                states48 = snap.todayStates,
-                nowCal = nowCal,
-                widthDp = 175f,
-                heightDp = 48f,
-                showNowBadge = true
-            )
-        } else null
 
         for (id in ids) {
             val rv = RemoteViews(context.packageName, R.layout.widget_2x2)
@@ -215,7 +223,17 @@ object WidgetUpdater {
             rv.setTextColor(R.id.w2x2_status, if (isOff) 0xFFF87171.toInt() else 0xFF34D399.toInt())
             rv.setTextViewText(R.id.w2x2_timer, WidgetScheduleParser.formatCountdownShort(snap.secondsToChange))
             rv.setTextColor(R.id.w2x2_timer, if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt())
-            if (bmp != null) {
+            if (showTimeline) {
+                val barW = (widgetMinWidthDp(mgr, id, 172f) - 24f).coerceIn(135f, 340f)
+                val barH = (widgetMinHeightDp(mgr, id, 145f) - 82f).coerceIn(48f, 60f)
+                val bmp = ScheduleBarRenderer.renderBarBitmap(
+                    context = context,
+                    states48 = snap.todayStates,
+                    nowCal = nowCal,
+                    widthDp = barW,
+                    heightDp = barH,
+                    showNowBadge = true
+                )
                 rv.setViewVisibility(R.id.w2x2_bar_img, View.VISIBLE)
                 rv.setImageViewBitmap(R.id.w2x2_bar_img, bmp)
             } else {
@@ -241,16 +259,6 @@ object WidgetUpdater {
     ) {
         val isOff = snap.curState == 1
         val bgRes = if (transparent) R.drawable.widget_bg_translucent else R.drawable.widget_bg_dark
-        val bmp = if (showTimeline) {
-            ScheduleBarRenderer.renderBarBitmap(
-                context = context,
-                states48 = snap.todayStates,
-                nowCal = nowCal,
-                widthDp = 235f,
-                heightDp = 42f,
-                showNowBadge = true
-            )
-        } else null
 
         for (id in ids) {
             val rv = RemoteViews(context.packageName, R.layout.widget_4x1)
@@ -259,7 +267,17 @@ object WidgetUpdater {
             applyStatusPill(rv, R.id.w4x1_status_pill, snap.curState, compact = true)
             rv.setTextViewText(R.id.w4x1_timer, WidgetScheduleParser.formatCountdownWords(snap.secondsToChange))
             rv.setTextColor(R.id.w4x1_timer, if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt())
-            if (bmp != null) {
+            if (showTimeline) {
+                val barW = (widgetMinWidthDp(mgr, id, 310f) - 122f).coerceIn(155f, 320f)
+                val barH = (widgetMinHeightDp(mgr, id, 70f) - 24f).coerceIn(44f, 54f)
+                val bmp = ScheduleBarRenderer.renderBarBitmap(
+                    context = context,
+                    states48 = snap.todayStates,
+                    nowCal = nowCal,
+                    widthDp = barW,
+                    heightDp = barH,
+                    showNowBadge = true
+                )
                 rv.setViewVisibility(R.id.w4x1_bar_img, View.VISIBLE)
                 rv.setImageViewBitmap(R.id.w4x1_bar_img, bmp)
             } else {
@@ -282,16 +300,6 @@ object WidgetUpdater {
     ) {
         val isOff = snap.curState == 1
         val bgRes = if (transparent) R.drawable.widget_bg_translucent else R.drawable.widget_bg_dark
-        val bmp = if (showTimeline) {
-            ScheduleBarRenderer.renderBarBitmap(
-                context = context,
-                states48 = snap.todayStates,
-                nowCal = nowCal,
-                widthDp = 185f,
-                heightDp = 48f,
-                showNowBadge = true
-            )
-        } else null
 
         for (id in ids) {
             val rv = RemoteViews(context.packageName, R.layout.widget_3x2)
@@ -305,7 +313,17 @@ object WidgetUpdater {
                 if (isOff) "до включення (${snap.nextChangeLabel})" else "до відключення (${snap.nextChangeLabel})"
             )
             rv.setTextViewText(R.id.w3x2_next_window, snap.nextLightWindowText)
-            if (bmp != null) {
+            if (showTimeline) {
+                val totalW = widgetMinWidthDp(mgr, id, 255f)
+                val barW = ((totalW - 34f) * 0.56f).coerceIn(135f, 280f)
+                val bmp = ScheduleBarRenderer.renderBarBitmap(
+                    context = context,
+                    states48 = snap.todayStates,
+                    nowCal = nowCal,
+                    widthDp = barW,
+                    heightDp = 48f,
+                    showNowBadge = true
+                )
                 rv.setViewVisibility(R.id.w3x2_bar_img, View.VISIBLE)
                 rv.setImageViewBitmap(R.id.w3x2_bar_img, bmp)
             } else {
@@ -340,17 +358,6 @@ object WidgetUpdater {
     ) {
         val isOff = snap.curState == 1
         val bgRes = if (transparent) R.drawable.widget_bg_translucent else R.drawable.widget_bg_dark
-        val bmp = if (showTimeline) {
-            ScheduleBarRenderer.renderBarBitmap(
-                context = context,
-                states48 = snap.todayStates,
-                nowCal = nowCal,
-                widthDp = 215f,
-                heightDp = 48f,
-                showNowBadge = true
-            )
-        } else null
-
         val totalOffText = WidgetScheduleParser.formatSlotsDuration(snap.todayOffSlotsCount)
         val statusFooter = if (snap.emergencyActive) "🚨 Екстрені відключення" else "● Графік діє"
         val tomFooter = if (snap.hasTomorrow) "Прогноз на завтра доступний" else "Завтра очікується ввечері"
@@ -369,7 +376,17 @@ object WidgetUpdater {
                 if (isOff) "До включення (${snap.nextChangeLabel})" else "До відключення (${snap.nextChangeLabel})"
             )
             rv.setTextViewText(R.id.w4x2_next_window, "Вікно: ${snap.nextLightWindowText}")
-            if (bmp != null) {
+            if (showTimeline) {
+                val totalW = widgetMinWidthDp(mgr, id, 325f)
+                val barW = ((totalW - 40f) * 0.57f).coerceIn(155f, 320f)
+                val bmp = ScheduleBarRenderer.renderBarBitmap(
+                    context = context,
+                    states48 = snap.todayStates,
+                    nowCal = nowCal,
+                    widthDp = barW,
+                    heightDp = 48f,
+                    showNowBadge = true
+                )
                 rv.setViewVisibility(R.id.w4x2_bar_img, View.VISIBLE)
                 rv.setImageViewBitmap(R.id.w4x2_bar_img, bmp)
             } else {

@@ -30,26 +30,28 @@ object ScheduleBarRenderer {
         heightDp: Float = 52f,
         showNowBadge: Boolean = true
     ): Bitmap {
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1.5f)
-        val widthPx = (widthDp * density).toInt().coerceAtLeast(240)
-        val heightPx = (heightDp * density).toInt().coerceAtLeast(56)
+        val safeW = widthDp.coerceIn(120f, 360f)
+        val safeH = heightDp.coerceIn(44f, 64f)
+        val scale = context.resources.displayMetrics.density.coerceIn(1.5f, 2.75f)
+        val widthPx = (safeW * scale).toInt().coerceAtLeast(240)
+        val heightPx = (safeH * scale).toInt().coerceAtLeast((44f * scale).toInt())
 
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.TRANSPARENT)
 
-        val sidePad = 4f * density
-        val topBadgeSpace = if (showNowBadge) 16f * density else 4f * density
-        val bottomTicksSpace = 13f * density
+        val sidePad = 3.5f * scale
+        val topBadgeSpace = if (showNowBadge) 15.0f * scale else 3.5f * scale
+        val bottomTicksSpace = 16.0f * scale
         val barTop = topBadgeSpace
-        val barBottom = (heightPx - bottomTicksSpace).coerceAtLeast(barTop + 10f * density)
+        val barBottom = (heightPx - bottomTicksSpace).coerceAtLeast(barTop + 11f * scale)
         val barLeft = sidePad
         val barRight = widthPx - sidePad
         val totalBarWidth = barRight - barLeft
 
-        val cellGap = 1.6f * density
+        val cellGap = (if (safeW < 170f) 1.3f else 1.6f) * scale
         val hourWidth = (totalBarWidth - cellGap * 23f) / 24f
-        val cornerR = 3f * density
+        val cornerR = (hourWidth * 0.35f).coerceIn(1.6f * scale, 3.0f * scale)
 
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val clipPath = Path()
@@ -81,14 +83,15 @@ object ScheduleBarRenderer {
             canvas.restore()
         }
 
+        val tickTextSizeDp = if (safeW < 165f) 7.4f else 8.0f
         val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TICKS
-            textSize = 8.5f * density
+            textSize = tickTextSizeDp * scale
             typeface = Typeface.MONOSPACE
         }
         val tickLabels = listOf("00:00", "06:00", "12:00", "18:00", "24:00")
         val tickFractions = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
-        val tickY = heightPx - 2.5f * density
+        val tickY = heightPx - 2.2f * scale
 
         for (i in tickLabels.indices) {
             val label = tickLabels[i]
@@ -103,27 +106,34 @@ object ScheduleBarRenderer {
         val fraction = ((curH + curM / 60f) / 24f).coerceIn(0f, 1f)
         val needleX = barLeft + totalBarWidth * fraction
 
-        val needlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val needleLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_NEEDLE
-            strokeWidth = 1.8f * density
-            style = Paint.Style.FILL_AND_STROKE
+            strokeWidth = 1.6f * scale
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
         }
-        canvas.drawLine(needleX, barTop - 2f * density, needleX, barBottom + 2.5f * density, needlePaint)
-        canvas.drawCircle(needleX, barBottom + 2.5f * density, 2.3f * density, needlePaint)
+        val needleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_NEEDLE
+            style = Paint.Style.FILL
+        }
+        val dotCenterY = barBottom + 2.8f * scale
+        val dotRadius = 2.0f * scale
+        canvas.drawLine(needleX, barTop - 2.0f * scale, needleX, dotCenterY, needleLinePaint)
+        canvas.drawCircle(needleX, dotCenterY, dotRadius, needleDotPaint)
 
         if (showNowBadge) {
             val badgeText = String.format(Locale.US, "Зараз %02d:%02d", curH, curM)
             val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFE0F2FE.toInt()
-                textSize = 8.2f * density
+                textSize = (if (safeW < 165f) 7.6f else 8.0f) * scale
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val textW = badgeTextPaint.measureText(badgeText)
-            val padH = 5f * density
+            val padH = 4.5f * scale
             val pillW = textW + padH * 2f
-            val pillH = 12.5f * density
+            val pillH = 11.5f * scale
             val pillLeft = (needleX - pillW / 2f).coerceIn(barLeft, barRight - pillW)
-            val pillTop = 1f * density
+            val pillTop = 0.5f * scale
             val pillRect = RectF(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH)
 
             val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -133,12 +143,13 @@ object ScheduleBarRenderer {
             val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = COLOR_PILL_BORDER
                 style = Paint.Style.STROKE
-                strokeWidth = 0.8f * density
+                strokeWidth = 0.8f * scale
             }
             canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, pillBgPaint)
             canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, pillStrokePaint)
 
-            val baseline = pillTop + pillH * 0.76f
+            val fm = badgeTextPaint.fontMetrics
+            val baseline = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
             canvas.drawText(badgeText, pillLeft + padH, baseline, badgeTextPaint)
         }
 
