@@ -8,74 +8,117 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 
 object NotificationHelper {
 
-    const val CHANNEL_ID = "odesa_svitlo_alerts"
+    const val CHANNEL_REMINDERS = "outage_reminders"
+    const val CHANNEL_CHANGES = "schedule_changes"
 
-    fun ensureChannel(ctx: Context) {
+    fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Сповіщення Світло Одеса",
+            val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val remChannel = NotificationChannel(
+                CHANNEL_REMINDERS,
+                "Нагадування перед вимкненням",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Попередження про відключення, подачу та зміни графіка"
-                enableVibration(true)
+                description = "Попередження за обрану кількість хвилин до зміни статусу світла"
             }
-            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
+
+            val chgChannel = NotificationChannel(
+                CHANNEL_CHANGES,
+                "Зміни графіка відключень",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Сповіщення при оновленні графіка з розрахунком різниці годин"
+            }
+
+            mgr.createNotificationChannel(remChannel)
+            mgr.createNotificationChannel(chgChannel)
         }
     }
 
-    fun show(ctx: Context, id: Int, title: String, text: String) {
-        ensureChannel(ctx)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-        }
+    fun showScheduleChangedNotification(context: Context, queue: String, report: ScheduleDiffReport) {
+        if (!report.changed || !Prefs.isChangeNotifyEnabled(context)) return
+        ensureChannels(context)
+        if (!canPost(context)) return
 
-        val openIntent = Intent(ctx, MainActivity::class.java).apply {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
-            ctx, 0, openIntent,
+            context,
+            5101,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+        val title = "⚡ Графік змінився • Черга $queue"
+        val bigText = if (report.details.isNotBlank()) {
+            "${report.headline}\n${report.details}"
+        } else {
+            report.headline
+        }
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_CHANGES)
+            .setSmallIcon(R.drawable.ic_bolt)
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(report.headline)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
 
-        NotificationManagerCompat.from(ctx).notify(id, notif)
+        NotificationManagerCompat.from(context).notify(5101, notif)
     }
 
-    fun openSoundSettings(ctx: Context) {
-        ensureChannel(ctx)
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
-            }
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = android.net.Uri.parse("package:${ctx.packageName}")
-            }
+    fun showUpcomingReminder(context: Context, queue: String, minsLeft: Int, nextState: Int, targetTime: String) {
+        if (!Prefs.isReminderEnabled(context)) return
+        ensureChannels(context)
+        if (!canPost(context)) return
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(intent)
+        val pi = PendingIntent.getActivity(
+            context,
+            5102,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = "Світло Одеса • За $minsLeft хв"
+        val body = when (nextState) {
+            1 -> "О $targetTime планове відключення світла (черга $queue)."
+            2 -> "О $targetTime починається сіра зона (черга $queue)."
+            else -> "О $targetTime очікується подача світла! (черга $queue)."
+        }
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_bolt)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        NotificationManagerCompat.from(context).notify(5102, notif)
+    }
+
+    private fun canPost(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ActivityCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
     }
 }
