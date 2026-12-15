@@ -39,50 +39,56 @@ class SyncWorker(
 
             val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
             val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-            val nowTime = timeFmt.format(Date())
-            val todayKey = dateFmt.format(Date())
+            val nowDate = Date()
+            val nowTime = timeFmt.format(nowDate)
+            val todayKey = dateFmt.format(nowDate)
 
+            val freshRawJson = Prefs.getCachedRawJson(ctx)
+            val newSnap = WidgetScheduleParser.parseSnapshot(freshRawJson, queue, nowCal)
+
+            val scheduleDateKey = ScheduleDiffCalculator.extractDateKey(newSnap.updatedAtRaw)
+                .ifEmpty { todayKey }
             val prevSig = Prefs.getLastScheduleSig(ctx)
-            val newSig = "$todayKey|$queue|${schedule.signature}"
+            val newSig = "$scheduleDateKey|$queue|${schedule.signature}"
 
             Prefs.setLastSync(ctx, nowTime)
             Prefs.setCachedSlots(ctx, schedule.slotsString)
             Prefs.setCachedIntervals(ctx, schedule.signature)
             Prefs.setLastError(ctx, "")
 
-            // 1. Зміна графіка протягом дня (з розрахунком різниці годин «було → стало» та інтервалів)
-            if (prevSig.startsWith("$todayKey|$queue|") && prevSig != newSig) {
+            // 1. Зміна графіка протягом дня (порівнюємо лише поточний та майбутні слоти до кінця доби)
+            if (oldRawJson.isNotBlank() && prevSig.startsWith("$scheduleDateKey|$queue|") && prevSig != newSig) {
                 if (Prefs.isChangeAlertsEnabled(ctx) && !Prefs.isInQuietHours(ctx)) {
-                    val freshRawJson = Prefs.getCachedRawJson(ctx)
-                    val newSnap = WidgetScheduleParser.parseSnapshot(freshRawJson, queue, nowCal)
-                    val diff = ScheduleDiffCalculator.compare(oldSnap, newSnap)
-
-                    val notifBody = if (diff.changed) {
-                        if (diff.details.isNotBlank()) "${diff.headline}\n${diff.details}" else diff.headline
-                    } else {
-                        "Сьогодні: ${schedule.signature}"
+                    val diff = ScheduleDiffCalculator.compare(oldSnap, newSnap, includeTomorrow = false)
+                    if (diff.changed) {
+                        val notifBody = if (diff.details.isNotBlank()) {
+                            "${diff.headline}\n${diff.details}"
+                        } else {
+                            diff.headline
+                        }
+                        NotificationHelper.show(
+                            ctx, 4001,
+                            "🔄 Графік змінився (черга $queue)",
+                            notifBody
+                        )
                     }
-
-                    NotificationHelper.show(
-                        ctx, 4001,
-                        "🔄 Графік змінився (черга $queue)",
-                        notifBody
-                    )
                 }
             }
             Prefs.setLastScheduleSig(ctx, newSig)
 
-            // 2. З'явився графік на завтра
+            // 2. З'явився або оновився графік на завтра (перевіряємо актуальність дати завтрашнього дня)
             val tomorrowSig = schedule.tomorrowSignature
-            if (tomorrowSig != null) {
+            if (newSnap.hasTomorrow && tomorrowSig != null) {
                 val tomorrowKey = "$todayKey|$queue|$tomorrowSig"
                 if (Prefs.getLastTomorrowKey(ctx) != tomorrowKey) {
                     Prefs.setLastTomorrowKey(ctx, tomorrowKey)
                     if (Prefs.isNotifyTomorrowEnabled(ctx) && !Prefs.isInQuietHours(ctx)) {
+                        val tomOffSlots = newSnap.tomorrowStates.count { it == 1 }
+                        val tomDur = WidgetScheduleParser.formatSlotsDuration(tomOffSlots)
                         NotificationHelper.show(
                             ctx, 4002,
                             "📅 Графік на завтра (черга $queue)",
-                            "Завтра: $tomorrowSig"
+                            "Без світла: $tomDur\nЗавтра: $tomorrowSig"
                         )
                     }
                 }
