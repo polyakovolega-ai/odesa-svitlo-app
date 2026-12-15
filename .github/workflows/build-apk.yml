@@ -6,7 +6,7 @@ on:
     paths:
       - 'RELEASE_NOTES.md'
   workflow_dispatch:
-  
+
 permissions:
   contents: write
 
