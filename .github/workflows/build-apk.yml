@@ -3,8 +3,10 @@ name: Build Android APK
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'RELEASE_NOTES.md'
   workflow_dispatch:
-
+  
 permissions:
   contents: write
 
