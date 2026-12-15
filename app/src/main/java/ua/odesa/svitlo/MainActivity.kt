@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            textZoom = Prefs.getFontScalePercent(this@MainActivity)
         }
 
         webView.addJavascriptInterface(AndroidWebBridge(), "AndroidBridge")
@@ -100,14 +101,16 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        ScheduleSyncWorker.enqueuePeriodic(this)
-        ScheduleSyncWorker.enqueueImmediate(this)
+        SyncWorker.schedulePeriodic(this)
+        SyncWorker.enqueueNow(this)
         WidgetUpdater.updateAllWidgets(this)
+        AppUpdater.checkForUpdates(this, silent = true)
     }
 
     override fun onResume() {
         super.onResume()
         WidgetUpdater.updateAllWidgets(this)
+        SvitloWidgetProvider.updateAllWidgets(this)
     }
 
     private fun updateTopHeader() {
@@ -146,8 +149,10 @@ class MainActivity : AppCompatActivity() {
         val spinnerQueue = dialogView.findViewById<Spinner>(R.id.spinnerQueue)
         val spinnerTheme = dialogView.findViewById<Spinner>(R.id.spinnerTheme)
         val cbChangeNotify = dialogView.findViewById<CheckBox>(R.id.cbChangeNotify)
+        val cbTomorrowNotify = dialogView.findViewById<CheckBox>(R.id.cbTomorrowNotify)
         val cbReminderNotify = dialogView.findViewById<CheckBox>(R.id.cbReminderNotify)
         val spinnerRemMins = dialogView.findViewById<Spinner>(R.id.spinnerRemMins)
+        val cbQuietHours = dialogView.findViewById<CheckBox>(R.id.cbQuietHours)
 
         val queues = Prefs.ALL_QUEUES
         spinnerQueue.adapter = ArrayAdapter(
@@ -162,8 +167,10 @@ class MainActivity : AppCompatActivity() {
         spinnerTheme.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, themeLabels)
         spinnerTheme.setSelection(themeValues.indexOf(Prefs.getThemeMode(this)).coerceAtLeast(0))
 
-        cbChangeNotify.isChecked = Prefs.isChangeNotifyEnabled(this)
-        cbReminderNotify.isChecked = Prefs.isReminderEnabled(this)
+        cbChangeNotify.isChecked = Prefs.isChangeAlertsEnabled(this)
+        cbTomorrowNotify.isChecked = Prefs.isNotifyTomorrowEnabled(this)
+        cbReminderNotify.isChecked = Prefs.isNotifyBeforeOff(this) || Prefs.isNotifyBeforeOn(this)
+        cbQuietHours.isChecked = Prefs.isQuietHoursEnabled(this)
 
         val remOptions = listOf(5, 10, 15, 20, 30, 45, 60)
         spinnerRemMins.adapter = ArrayAdapter(
@@ -171,8 +178,14 @@ class MainActivity : AppCompatActivity() {
             android.R.layout.simple_spinner_dropdown_item,
             remOptions.map { "за $it хв" }
         )
-        spinnerRemMins.setSelection(remOptions.indexOf(Prefs.getReminderMinutes(this)).coerceAtLeast(2))
+        spinnerRemMins.setSelection(remOptions.indexOf(Prefs.getRemindMinutes(this)).coerceAtLeast(2))
 
+        dialogView.findViewById<Button>(R.id.btnPin1x1).setOnClickListener {
+            requestPinWidget(Widget1x1Provider::class.java)
+        }
+        dialogView.findViewById<Button>(R.id.btnPin2x1).setOnClickListener {
+            requestPinWidget(Widget2x1Provider::class.java)
+        }
         dialogView.findViewById<Button>(R.id.btnPin2x2).setOnClickListener {
             requestPinWidget(Widget2x2Provider::class.java)
         }
@@ -190,6 +203,14 @@ class MainActivity : AppCompatActivity() {
             .setView(dialogView)
             .create()
 
+        dialogView.findViewById<Button>(R.id.btnCheckUpdates).setOnClickListener {
+            AppUpdater.checkForUpdates(this, silent = false)
+        }
+
+        dialogView.findViewById<Button>(R.id.btnChangelog).setOnClickListener {
+            AppUpdater.showChangelogHistoryDialog(this)
+        }
+
         dialogView.findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
             val chosenQueue = queues[spinnerQueue.selectedItemPosition]
             val chosenTheme = themeValues[spinnerTheme.selectedItemPosition]
@@ -197,15 +218,19 @@ class MainActivity : AppCompatActivity() {
 
             Prefs.setQueue(this, chosenQueue)
             Prefs.setThemeMode(this, chosenTheme)
-            Prefs.setChangeNotifyEnabled(this, cbChangeNotify.isChecked)
-            Prefs.setReminderEnabled(this, cbReminderNotify.isChecked)
-            Prefs.setReminderMinutes(this, chosenMins)
+            Prefs.setChangeAlertsEnabled(this, cbChangeNotify.isChecked)
+            Prefs.setNotifyTomorrowEnabled(this, cbTomorrowNotify.isChecked)
+            Prefs.setNotifyBeforeOff(this, cbReminderNotify.isChecked)
+            Prefs.setNotifyBeforeOn(this, cbReminderNotify.isChecked)
+            Prefs.setRemindMinutes(this, chosenMins)
+            Prefs.setQuietHoursEnabled(this, cbQuietHours.isChecked)
 
             updateTopHeader()
             applySavedTheme()
             syncQueueToWeb()
             WidgetUpdater.updateAllWidgets(this)
-            ScheduleSyncWorker.enqueueImmediate(this)
+            SvitloWidgetProvider.updateAllWidgets(this)
+            SyncWorker.enqueueNow(this)
 
             Toast.makeText(this, "Налаштування збережено", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
@@ -252,6 +277,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     updateTopHeader()
                     WidgetUpdater.updateAllWidgets(this@MainActivity)
+                    SvitloWidgetProvider.updateAllWidgets(this@MainActivity)
                 }
             }
         }

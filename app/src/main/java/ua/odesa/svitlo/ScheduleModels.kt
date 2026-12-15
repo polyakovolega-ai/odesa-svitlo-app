@@ -11,12 +11,12 @@ import java.util.TimeZone
 data class IntervalItem(
     val startSlot: Int,
     val endSlot: Int,
-    val state: Int
+    val state: Int // 0 = light ON, 1 = light OFF, 2 = grey/maybe, -1 = unpublished
 ) {
-    val startTime: String get() = ScheduleParser.slotToTime(startSlot)
-    val endTime: String get() = ScheduleParser.slotToTime(endSlot)
+    val startTime: String get() = WidgetScheduleParser.slotToTime(startSlot)
+    val endTime: String get() = WidgetScheduleParser.slotToTime(endSlot)
     val rangeText: String get() = "$startTime–$endTime"
-    val durationHoursText: String get() = ScheduleParser.formatSlotsDuration(endSlot - startSlot)
+    val durationHoursText: String get() = WidgetScheduleParser.formatSlotsDuration(endSlot - startSlot)
 }
 
 data class QueueDaySnapshot(
@@ -44,7 +44,7 @@ data class ScheduleDiffReport(
     val details: String
 )
 
-object ScheduleParser {
+object WidgetScheduleParser {
 
     fun slotToTime(slot: Int): String {
         val c = slot.coerceIn(0, 48)
@@ -292,12 +292,12 @@ object ScheduleDiffCalculator {
         val oldOffSlots = oldSnap.todayStates.count { it == 1 }
         val newOffSlots = newSnap.todayStates.count { it == 1 }
 
-        val oldOffIntervals = ScheduleParser.groupIntervals(oldSnap.todayStates)
+        val oldOffIntervals = WidgetScheduleParser.groupIntervals(oldSnap.todayStates)
             .filter { it.state == 1 }
             .map { it.rangeText }
             .toSet()
 
-        val newOffIntervals = ScheduleParser.groupIntervals(newSnap.todayStates)
+        val newOffIntervals = WidgetScheduleParser.groupIntervals(newSnap.todayStates)
             .filter { it.state == 1 }
             .map { it.rangeText }
             .toSet()
@@ -312,16 +312,16 @@ object ScheduleDiffCalculator {
         }
 
         val deltaSlots = newOffSlots - oldOffSlots
-        val oldDur = ScheduleParser.formatSlotsDuration(oldOffSlots)
-        val newDur = ScheduleParser.formatSlotsDuration(newOffSlots)
+        val oldDur = WidgetScheduleParser.formatSlotsDuration(oldOffSlots)
+        val newDur = WidgetScheduleParser.formatSlotsDuration(newOffSlots)
 
         val headline = when {
             todayChanged && deltaSlots < 0 -> {
-                val diff = ScheduleParser.formatSlotsDuration(-deltaSlots)
+                val diff = WidgetScheduleParser.formatSlotsDuration(-deltaSlots)
                 "Світла стало більше на $diff (було $oldDur, стало $newDur)"
             }
             todayChanged && deltaSlots > 0 -> {
-                val diff = ScheduleParser.formatSlotsDuration(deltaSlots)
+                val diff = WidgetScheduleParser.formatSlotsDuration(deltaSlots)
                 "Відключень побільшало на $diff (було $oldDur, стало $newDur)"
             }
             todayChanged && deltaSlots == 0 -> {
@@ -329,7 +329,7 @@ object ScheduleDiffCalculator {
             }
             tomorrowJustAppeared -> {
                 val tomOff = newSnap.tomorrowStates.count { it == 1 }
-                "З'явився графік на завтра (без світла ${ScheduleParser.formatSlotsDuration(tomOff)})"
+                "З'явився графік на завтра (без світла ${WidgetScheduleParser.formatSlotsDuration(tomOff)})"
             }
             else -> {
                 "Оновився графік на завтра"
@@ -352,7 +352,7 @@ object ScheduleDiffCalculator {
         }
 
         if (tomorrowJustAppeared || tomorrowChanged) {
-            val tomIntervals = ScheduleParser.groupIntervals(newSnap.tomorrowStates)
+            val tomIntervals = WidgetScheduleParser.groupIntervals(newSnap.tomorrowStates)
                 .filter { it.state == 1 }
                 .map { it.rangeText }
             val tomSummary = if (tomIntervals.isEmpty()) "без відключень" else tomIntervals.joinToString(", ")

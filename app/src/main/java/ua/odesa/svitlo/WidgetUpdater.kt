@@ -66,7 +66,7 @@ object WidgetUpdater {
         val queue = Prefs.getQueue(appCtx)
         val rawJson = Prefs.getCachedJson(appCtx)
         val nowCal = Calendar.getInstance()
-        val snap = ScheduleParser.parseSnapshot(rawJson, queue, nowCal)
+        val snap = WidgetScheduleParser.parseSnapshot(rawJson, queue, nowCal)
 
         val ids1x1 = mgr.getAppWidgetIds(ComponentName(appCtx, Widget1x1Provider::class.java))
         if (ids1x1.isNotEmpty()) update1x1(appCtx, mgr, ids1x1, snap)
@@ -135,7 +135,7 @@ object WidgetUpdater {
                 R.id.w1x1_status,
                 if (isOff) 0xFFF87171.toInt() else 0xFF34D399.toInt()
             )
-            rv.setTextViewText(R.id.w1x1_timer, ScheduleParser.formatCountdownShort(snap.secondsToChange))
+            rv.setTextViewText(R.id.w1x1_timer, WidgetScheduleParser.formatCountdownShort(snap.secondsToChange))
             rv.setOnClickPendingIntent(R.id.w1x1_root, openAppPendingIntent(context, 101))
             mgr.updateAppWidget(id, rv)
         }
@@ -151,7 +151,7 @@ object WidgetUpdater {
                 R.id.w2x1_label,
                 if (isOff) "До включення:" else "До відключення:"
             )
-            rv.setTextViewText(R.id.w2x1_timer, ScheduleParser.formatCountdownWords(snap.secondsToChange))
+            rv.setTextViewText(R.id.w2x1_timer, WidgetScheduleParser.formatCountdownWords(snap.secondsToChange))
             rv.setTextColor(
                 R.id.w2x1_timer,
                 if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt()
@@ -189,7 +189,7 @@ object WidgetUpdater {
                 R.id.w2x2_status,
                 if (isOff) 0xFFF87171.toInt() else 0xFF34D399.toInt()
             )
-            rv.setTextViewText(R.id.w2x2_timer, ScheduleParser.formatCountdownShort(snap.secondsToChange))
+            rv.setTextViewText(R.id.w2x2_timer, WidgetScheduleParser.formatCountdownShort(snap.secondsToChange))
             rv.setTextColor(
                 R.id.w2x2_timer,
                 if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt()
@@ -224,7 +224,7 @@ object WidgetUpdater {
             val rv = RemoteViews(context.packageName, R.layout.widget_4x1)
             rv.setTextViewText(R.id.w4x1_queue, "Черга ${snap.queue}")
             applyStatusPill(rv, R.id.w4x1_status_pill, snap.curState, compact = true)
-            rv.setTextViewText(R.id.w4x1_timer, ScheduleParser.formatCountdownWords(snap.secondsToChange))
+            rv.setTextViewText(R.id.w4x1_timer, WidgetScheduleParser.formatCountdownWords(snap.secondsToChange))
             rv.setTextColor(
                 R.id.w4x1_timer,
                 if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt()
@@ -256,7 +256,7 @@ object WidgetUpdater {
             val rv = RemoteViews(context.packageName, R.layout.widget_3x2)
             applyStatusPill(rv, R.id.w3x2_status_pill, snap.curState, compact = true)
             rv.setTextViewText(R.id.w3x2_queue, "Черга ${snap.queue}")
-            rv.setTextViewText(R.id.w3x2_timer, ScheduleParser.formatCountdownShort(snap.secondsToChange))
+            rv.setTextViewText(R.id.w3x2_timer, WidgetScheduleParser.formatCountdownShort(snap.secondsToChange))
             rv.setTextColor(
                 R.id.w3x2_timer,
                 if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt()
@@ -301,7 +301,7 @@ object WidgetUpdater {
             heightDp = 48f,
             showNowBadge = true
         )
-        val totalOffText = ScheduleParser.formatSlotsDuration(snap.todayOffSlotsCount)
+        val totalOffText = WidgetScheduleParser.formatSlotsDuration(snap.todayOffSlotsCount)
         val statusFooter = if (snap.emergencyActive) "🚨 Екстрені відключення" else "● Графік діє"
         val tomFooter = if (snap.hasTomorrow) "Прогноз на завтра доступний" else "Завтра очікується ввечері"
 
@@ -311,7 +311,7 @@ object WidgetUpdater {
             rv.setTextViewText(R.id.w4x2_off_total, "Без світла: $totalOffText")
 
             applyStatusPill(rv, R.id.w4x2_status_pill, snap.curState, compact = false)
-            rv.setTextViewText(R.id.w4x2_timer, ScheduleParser.formatCountdownShort(snap.secondsToChange))
+            rv.setTextViewText(R.id.w4x2_timer, WidgetScheduleParser.formatCountdownShort(snap.secondsToChange))
             rv.setTextColor(
                 R.id.w4x2_timer,
                 if (isOff) 0xFFF87171.toInt() else 0xFFF8FAFC.toInt()

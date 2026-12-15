@@ -15,7 +15,7 @@ open class BaseSvitloWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         WidgetUpdater.scheduleNextMinuteTick(context)
-        ScheduleSyncWorker.enqueueImmediate(context)
+        SyncWorker.enqueueNow(context)
     }
 
     override fun onDisabled(context: Context) {
@@ -35,7 +35,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == WidgetUpdater.ACTION_REFRESH) {
             Toast.makeText(context, "Оновлюємо графік...", Toast.LENGTH_SHORT).show()
-            ScheduleSyncWorker.enqueueImmediate(context)
+            SyncWorker.enqueueNow(context)
             WidgetUpdater.updateAllWidgets(context)
         }
     }
@@ -52,7 +52,7 @@ class WidgetMinuteTickReceiver : BroadcastReceiver() {
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         WidgetUpdater.updateAllWidgets(context)
-        ScheduleSyncWorker.enqueuePeriodic(context)
-        ScheduleSyncWorker.enqueueImmediate(context)
+        SyncWorker.schedulePeriodic(context)
+        SyncWorker.enqueueNow(context)
     }
 }
