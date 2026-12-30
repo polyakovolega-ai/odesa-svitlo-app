@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 object NotificationHelper {
 
     const val CHANNEL_ID = "odesa_svitlo_alerts"
+    const val EXTRA_OPEN_UPDATE_DIALOG = "extra_open_update_dialog"
 
     fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -32,7 +33,13 @@ object NotificationHelper {
         }
     }
 
-    fun show(ctx: Context, id: Int, title: String, text: String) {
+    fun show(
+        ctx: Context,
+        id: Int,
+        title: String,
+        text: String,
+        openUpdateDialog: Boolean = false
+    ) {
         ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
@@ -43,10 +50,14 @@ object NotificationHelper {
         }
 
         val openIntent = Intent(ctx, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (openUpdateDialog) {
+                putExtra(EXTRA_OPEN_UPDATE_DIALOG, true)
+            }
         }
+        val requestCode = if (openUpdateDialog) 5001 else 0
         val pi = PendingIntent.getActivity(
-            ctx, 0, openIntent,
+            ctx, requestCode, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
