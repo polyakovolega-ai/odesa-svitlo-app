@@ -143,8 +143,9 @@ object AppUpdater {
             Prefs.setLastNotifiedUpdateCode(ctx, info.buildCode)
 
             if (!Prefs.isInQuietHours(ctx)) {
-                val text = if (info.changelog.isNotEmpty()) {
-                    "Що нового:\n${info.changelog}\n\nНатисніть, щоб оновити."
+                val notes = formatChangelogForNotification(info.changelog)
+                val text = if (notes.isNotEmpty()) {
+                    "Що нового:\n$notes\n\nНатисніть, щоб відкрити список змін."
                 } else {
                     "Вийшла нова версія ${info.tagName}. Натисніть, щоб встановити."
                 }
@@ -152,7 +153,8 @@ object AppUpdater {
                     ctx,
                     5001,
                     "🆕 Доступне оновлення ${info.tagName}",
-                    text
+                    text,
+                    openUpdateDialog = true
                 )
             }
         } catch (_: Exception) {
@@ -404,6 +406,36 @@ object AppUpdater {
                 }
             }
         }.start()
+    }
+
+
+    private fun formatChangelogForNotification(raw: String, maxLen: Int = 400): String {
+        val cleaned = raw
+            .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace("**", "")
+            .replace(Regex("\\n{3,}"), "\\n\\n")
+            .trim()
+        if (cleaned.isEmpty()) return ""
+        return if (cleaned.length <= maxLen) cleaned else cleaned.take(maxLen - 1).trimEnd() + "…"
+    }
+
+    fun openUpdateDialogFromIntent(activity: Activity) {
+        val (_, currentVer) = getCurrentVersion(activity)
+        val tag = Prefs.getLatestKnownTag(activity)
+        val buildCode = Prefs.getLatestKnownBuild(activity)
+        val changelog = Prefs.getLatestKnownChangelog(activity)
+        if (tag.isNotEmpty() && buildCode > 0L) {
+            val info = ReleaseInfo(
+                tagName = tag,
+                buildCode = buildCode,
+                apkUrl = "https://github.com/polyakovolega-ai/odesa-svitlo-app/releases/latest/download/odesa-svitlo.apk",
+                changelog = changelog,
+                publishedShort = ""
+            )
+            showUpdateDialog(activity, currentVer, info)
+        } else {
+            checkForUpdates(activity, silent = false)
+        }
     }
 
     private fun showUpdateDialog(activity: Activity, currentVer: String, info: ReleaseInfo) {
