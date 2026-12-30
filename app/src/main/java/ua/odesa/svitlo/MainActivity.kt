@@ -900,7 +900,7 @@ class MainActivity : AppCompatActivity() {
 
               function updateOfflineHeader() {
                 ensureOfflineModal();
-                var isOffline = (!navigator.onLine) || $isCacheFallback;
+                var isOffline = !navigator.onLine;
                 var titleEl = findHeaderTitle();
                 var sitePill = findSiteOfflinePill();
 
@@ -929,7 +929,7 @@ class MainActivity : AppCompatActivity() {
                     titleEl.textContent = titleEl.dataset.origText || 'Світло Одеса';
                     titleEl.style.color = '';
                     titleEl.style.cursor = '';
-                    if (sitePill) sitePill.style.display = '';
+                    if (sitePill) sitePill.style.display = ''; var m = document.getElementById('app-offline-modal'); if (m) m.style.display = 'none';
                   }
                 }
               }
