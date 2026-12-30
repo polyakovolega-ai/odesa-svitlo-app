@@ -13,6 +13,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -65,6 +69,12 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var scheduleServedFromCache = false
+
+    @Volatile
+    private var lastScheduleUpdatedAt: String = ""
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkRetryMs: Long = 0L
 
     private val colPageBg = "#0B1020"
     private val colCardBg = "#12192B"
@@ -183,6 +193,66 @@ class MainActivity : AppCompatActivity() {
         AppUpdater.checkForUpdates(this, silent = true) {
             refreshGearUpdateBadge()
         }
+        registerNetworkRetryCallback()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized && webView.url?.startsWith(OFFLINE_BASE_URL) != true) {
+            webView.evaluateJavascript(
+                "if (typeof loadData === 'function') { loadData(true); } if (typeof loadLiveStatus === 'function') { loadLiveStatus(); }",
+                null
+            )
+        }
+        SyncWorker.enqueueNow(this)
+    }
+
+    override fun onDestroy() {
+        unregisterNetworkRetryCallback()
+        super.onDestroy()
+    }
+
+    private fun registerNetworkRetryCallback() {
+        if (networkCallback != null) return
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val now = System.currentTimeMillis()
+                if (now - lastNetworkRetryMs < 4000L) return
+                lastNetworkRetryMs = now
+                runOnUiThread {
+                    if (!::webView.isInitialized) return@runOnUiThread
+                    if (webView.url?.startsWith(OFFLINE_BASE_URL) == true) {
+                        triggerManualRefresh(showToast = false)
+                    } else {
+                        scheduleServedFromCache = false
+                        webView.evaluateJavascript(
+                            "if (typeof loadData === 'function') { loadData(true); } if (typeof loadLiveStatus === 'function') { loadLiveStatus(); }",
+                            null
+                        )
+                        applyWebUiConstructor()
+                    }
+                }
+            }
+        }
+        networkCallback = cb
+        try {
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, cb)
+        } catch (_: Exception) {
+            networkCallback = null
+        }
+    }
+
+    private fun unregisterNetworkRetryCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.unregisterNetworkCallback(cb)
+        } catch (_: Exception) {}
     }
 
     private fun setupGearUpdateBadge() {
@@ -432,8 +502,8 @@ class MainActivity : AppCompatActivity() {
 
         return try {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
+                connectTimeout = 3500
+                readTimeout = 3500
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "OdesaSvitloApp/1.8")
             }
@@ -441,7 +511,12 @@ class MainActivity : AppCompatActivity() {
             if (code == 200) {
                 val jsonText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
                 conn.disconnect()
-                if (jsonText.trim().startsWith("{")) {
+                val trimmed = jsonText.trim()
+                if (trimmed.startsWith("{") && trimmed.contains("\"queues_30m\"")) {
+                    val m = Regex("\"updated_at\"\s*:\s*\"([^\"]+)\"").find(trimmed)
+                    if (m != null) {
+                        lastScheduleUpdatedAt = m.groupValues[1]
+                    }
                     Prefs.setCachedRawJson(this, jsonText)
                     scheduleServedFromCache = false
                     return WebResourceResponse(
@@ -711,7 +786,8 @@ class MainActivity : AppCompatActivity() {
         webView.settings.textZoom = fontScalePct
 
         val isCacheFallback = scheduleServedFromCache
-        val safeLastSync = Prefs.getLastSync(this).ifEmpty { "раніше" }.replace("'", "\\'")
+        val effectiveSync = if (lastScheduleUpdatedAt.isNotEmpty()) lastScheduleUpdatedAt else Prefs.getLastSync(this)
+        val safeLastSync = effectiveSync.ifEmpty { "раніше" }.replace("'", "\\'")
         val safeQueue = Prefs.getQueue(this).replace("'", "\\'")
 
         val js = """
