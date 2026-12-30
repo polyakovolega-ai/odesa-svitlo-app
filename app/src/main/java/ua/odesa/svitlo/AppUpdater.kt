@@ -430,7 +430,7 @@ object AppUpdater {
                 buildCode = buildCode,
                 apkUrl = "https://github.com/polyakovolega-ai/odesa-svitlo-app/releases/latest/download/odesa-svitlo.apk",
                 changelog = changelog,
-                publishedShort = ""
+                publishedDate = ""
             )
             showUpdateDialog(activity, currentVer, info)
         } else {
@@ -835,4 +835,4 @@ object AppUpdater {
             }
         }.start()
     }
-}
+} 
