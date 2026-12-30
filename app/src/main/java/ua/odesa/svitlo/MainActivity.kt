@@ -531,7 +531,7 @@ class MainActivity : AppCompatActivity() {
                 conn.disconnect()
                 val trimmed = jsonText.trim()
                 if (trimmed.startsWith("{") && trimmed.contains("\"queues_30m\"")) {
-                    val m = Regex("\"updated_at\"\s*:\s*\"([^\"]+)\"").find(trimmed)
+                    val m = Regex("\"updated_at\"\\s*:\\s*\"([^\"]+)\"").find(trimmed)
                     if (m != null) {
                         lastScheduleUpdatedAt = m.groupValues[1]
                     }
@@ -2348,4 +2348,4 @@ class MainActivity : AppCompatActivity() {
             )
         }
     }
-}
+} 
