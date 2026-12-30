@@ -194,6 +194,24 @@ class MainActivity : AppCompatActivity() {
             refreshGearUpdateBadge()
         }
         registerNetworkRetryCallback()
+        handleUpdateDialogIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateDialogIntent(intent)
+    }
+
+    private fun handleUpdateDialogIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
+            intent.removeExtra(NotificationHelper.EXTRA_OPEN_UPDATE_DIALOG)
+            webView.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    AppUpdater.openUpdateDialogFromIntent(this)
+                }
+            }, 450L)
+        }
     }
 
     override fun onResume() {
